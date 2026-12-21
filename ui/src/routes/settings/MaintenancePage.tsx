@@ -3,7 +3,7 @@ import { Database, Download, RefreshCw, ScrollText, Search } from 'lucide-react'
 import { api, type AuditEntry, type IndexStatus } from '../../lib/api'
 import { events } from '../../lib/events'
 import { formatDateTime } from '../../lib/format'
-import { Button, Progress, Select, Spinner, toast } from '../../components/primitives'
+import { Button, Progress, Select, Spinner, confirmDialog, toast } from '../../components/primitives'
 import { Section } from './shared'
 
 const ACTION_LABELS: Record<string, string> = {
@@ -75,11 +75,19 @@ function IndexSection() {
           )}
           {state?.error && <p className="mb-3 text-xs text-[var(--color-danger)]">{state.error}</p>}
           <Button
+            variant="tonal"
             icon={<RefreshCw size={15} />}
             onClick={async () => {
-              if (!confirm('重建索引将以频道中的消息记录覆盖当前本地数据库，确定继续？')) return
+              const ok = await confirmDialog({
+                title: '确定重建索引？',
+                description: '将扫描存储频道中的所有标记消息，并以频道记录覆盖当前本地数据库索引。',
+                confirmLabel: '开始重建',
+                danger: true,
+              })
+              if (!ok) return
               try {
                 setState(await api.rebuildIndex())
+                toast('已开始重建索引', 'info')
               } catch (err) {
                 toast(err instanceof Error ? err.message : String(err), 'error')
               }
@@ -143,9 +151,9 @@ function AuditSection() {
         </Button>
       }
     >
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="mb-3.5 flex flex-wrap items-center gap-2">
         <Select
-          className="!w-auto !py-1.5 text-xs"
+          className="!h-9 !w-auto !py-1 text-xs"
           value={action}
           onChange={(e) => setAction(e.target.value)}
         >
@@ -156,17 +164,16 @@ function AuditSection() {
             </option>
           ))}
         </Select>
-        <div className="relative min-w-40 flex-1 sm:max-w-56 sm:flex-none">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--faint)]" />
+        <label className="search-pill !h-9 min-w-44 flex-1 sm:max-w-60 sm:flex-none">
+          <Search size={14} className="shrink-0 text-[var(--muted)]" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="搜索操作者或目标"
-            className="input !py-1.5 !pl-7 text-xs"
           />
-        </div>
-        <Button className="!py-1.5" onClick={load}>
-          <RefreshCw size={13} />
+        </label>
+        <Button size="sm" icon={<RefreshCw size={13} />} onClick={load}>
+          刷新
         </Button>
       </div>
 
@@ -175,28 +182,31 @@ function AuditSection() {
       ) : entries.length === 0 ? (
         <p className="py-6 text-center text-xs text-[var(--muted)]">无匹配记录</p>
       ) : (
-        <div className="max-h-[28rem] overflow-y-auto">
+        <div className="max-h-[28rem] overflow-auto rounded-xl border border-[var(--line)]">
           <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-[var(--surface)]">
-              <tr className="text-left text-[11px] text-[var(--faint)]">
-                <th className="py-1.5 pr-3 font-medium">时间</th>
-                <th className="py-1.5 pr-3 font-medium">操作者</th>
-                <th className="py-1.5 pr-3 font-medium">动作</th>
-                <th className="py-1.5 font-medium">目标</th>
+            <thead className="sticky top-0 bg-[var(--sunk)]">
+              <tr className="border-b border-[var(--line)] text-left text-[11px] text-[var(--muted)]">
+                <th className="px-3 py-2.5 font-medium">时间</th>
+                <th className="px-3 py-2.5 font-medium">操作者</th>
+                <th className="px-3 py-2.5 font-medium">动作</th>
+                <th className="px-3 py-2.5 font-medium">目标</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--line)]">
+            <tbody className="divide-y divide-[var(--line)] bg-[var(--surface)]">
               {entries.map((entry) => (
-                <tr key={entry.id}>
-                  <td className="whitespace-nowrap py-1.5 pr-3 tabular-nums text-[var(--muted)]">
+                <tr key={entry.id} className="hover:bg-[var(--hover)]">
+                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-[var(--muted)]">
                     {formatDateTime(Date.parse(entry.at))}
                   </td>
-                  <td className="py-1.5 pr-3">
-                    {entry.actorName || '系统'}
+                  <td className="px-3 py-2">
+                    <span className="font-medium text-[var(--ink)]">{entry.actorName || '系统'}</span>
                     {entry.ip && <span className="ml-1.5 text-[var(--faint)]">{entry.ip}</span>}
                   </td>
-                  <td className="py-1.5 pr-3">{ACTION_LABELS[entry.action] ?? entry.action}</td>
-                  <td className="max-w-[16rem] truncate py-1.5" title={`${entry.target ?? ''} ${entry.detail ?? ''}`}>
+                  <td className="px-3 py-2">{ACTION_LABELS[entry.action] ?? entry.action}</td>
+                  <td
+                    className="max-w-[16rem] truncate px-3 py-2"
+                    title={`${entry.target ?? ''} ${entry.detail ?? ''}`}
+                  >
                     {entry.target}
                     {entry.detail && <span className="ml-1.5 text-[var(--faint)]">{entry.detail}</span>}
                   </td>

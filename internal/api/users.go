@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -550,14 +551,34 @@ func normalizeScope(raw string) (string, error) {
 	return clean, nil
 }
 
+// userBodyFor enriches a database.User with effective permissions, live storage
+// usage, and active session count so login, refresh, setup, and /me all return
+// the exact same user shape.
+func (s *Server) userBodyFor(ctx context.Context, u database.User) userBody {
+	usage, err := s.db.UsageForOwner(ctx, u.ID)
+	if err != nil {
+		usage = database.Usage{}
+	}
+	sessions, err := s.db.ListSessions(ctx, u.ID)
+	if err != nil {
+		sessions = nil
+	}
+	return toUserBody(u, usage, len(sessions))
+}
+
 // handleMyProfile answers what the signed-in account may do, so the WebUI can
 // hide what it cannot use rather than offering buttons that 403.
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
-	used, err := s.db.UsedBytesByOwner(r.Context(), user.ID)
+	usage, err := s.db.UsageForOwner(r.Context(), user.ID)
 	if err != nil {
 		s.fail(w, err, "read profile")
 		return
 	}
-	writeJSON(w, http.StatusOK, toUserBody(user, database.Usage{Bytes: used}, 0))
+	sessions, err := s.db.ListSessions(r.Context(), user.ID)
+	if err != nil {
+		s.fail(w, err, "read profile")
+		return
+	}
+	writeJSON(w, http.StatusOK, toUserBody(user, usage, len(sessions)))
 }

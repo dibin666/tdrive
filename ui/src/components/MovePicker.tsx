@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
-import { ChevronRight, FolderPlus, Home } from 'lucide-react'
+import { ChevronRight, Home } from 'lucide-react'
 import { api, type Entry } from '../lib/api'
+import { EntryIcon } from './icons'
 import { Button, Field, Input, Modal, Spinner } from './primitives'
 
 /**
@@ -98,7 +99,7 @@ export function MovePicker({
       width="max-w-lg"
       footer={
         <>
-          <Button onClick={onClose}>取消</Button>
+          <Button variant="ghost" onClick={onClose}>取消</Button>
           <Button
             variant="primary"
             loading={busy}
@@ -145,7 +146,7 @@ export function MovePicker({
                 onClick={() => setPath(dir.path)}
                 className="row w-full !justify-start text-sm disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <FolderPlus size={15} className="shrink-0 text-[var(--color-clay)]" />
+                <EntryIcon name={dir.name} isDir size={17} />
                 <span className="truncate">{dir.name}</span>
                 <ChevronRight size={13} className="ml-auto shrink-0 text-[var(--faint)]" />
               </button>

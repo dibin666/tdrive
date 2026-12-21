@@ -5,6 +5,7 @@ import {
   Ban,
   Check,
   ChevronDown,
+  ClipboardCopy,
   CloudDownload,
   Download,
   HardDrive,
@@ -20,25 +21,27 @@ import {
   Upload as UploadIcon,
   X,
 } from 'lucide-react'
-import { api, type TransferRow } from '../lib/api'
+import { api, type TransferRow, type TransferSummary } from '../lib/api'
+import { copyText, COPY_FAILED } from '../lib/clipboard'
 import { events, type ServerEvent } from '../lib/events'
 import { formatBytes, formatDate, formatDateTime, formatDuration, formatSpeed } from '../lib/format'
 import { uploads, type Transfer } from '../lib/uploads'
 import { downloads, type LocalDownload } from '../lib/downloads'
-import { Button, Chip, EmptyState, IconButton, Segmented, Select, Spinner, toast } from '../components/primitives'
-
-/**
- * The transfer panel.
- *
- * Three sources have to look like one list: uploads this browser is driving,
- * downloads this browser is driving, and the server's own record of both —
- * remote fetches, WebDAV writes, staged downloads, and everything anyone did
- * yesterday. The live ones win where they overlap, because only the browser
- * knows the byte count between two server-side checkpoints.
- *
- * The layout is deliberately dense. A transfer list is something you scan, and
- * the previous three-line-per-row card meant four transfers filled the screen.
- */
+import { useApp } from '../app/context'
+import { openContextMenu } from '../components/ContextMenu'
+import {
+  Button,
+  Checkbox,
+  Chip,
+  EmptyState,
+  IconButton,
+  Progress,
+  Segmented,
+  Select,
+  Spinner,
+  confirmDialog,
+  toast,
+} from '../components/primitives'
 
 type KindFilter = 'all' | 'upload' | 'download'
 type Density = 'compact' | 'comfortable'
@@ -49,7 +52,6 @@ interface Row {
   kind: 'upload' | 'download'
   name: string
   status: string
-  /** 'running' covers pending too: both mean "not finished". */
   active: boolean
   total: number
   done: number
@@ -62,25 +64,23 @@ interface Row {
   segmentCount: number
   error?: string
   note?: string
-  /** Set for transfers this browser is driving, which can be cancelled. */
   localId?: string
   fileId?: string
   mode?: string
 }
 
-const SOURCE_META: Record<string, { label: string; tone: 'clay' | 'blue' | 'green' | 'purple' | 'neutral' }> = {
-  webui: { label: 'WebUI', tone: 'clay' },
+const SOURCE_META: Record<string, { label: string; tone: 'blue' | 'green' | 'neutral' }> = {
+  webui: { label: 'WebUI', tone: 'neutral' },
   webdav: { label: 'WebDAV', tone: 'blue' },
   local: { label: 'VPS 本地', tone: 'green' },
-  remote: { label: '离线下载', tone: 'purple' },
-  direct: { label: '直接下载', tone: 'clay' },
-  staged: { label: '服务器暂存', tone: 'blue' },
-  segments: { label: '分卷下载', tone: 'purple' },
-  // Plugins set their own source string. Listing the known ones here only
-  // affects the label; an unknown source still renders through the fallback
-  // below.
+  remote: { label: '离线下载', tone: 'neutral' },
+  direct: { label: '直接下载', tone: 'neutral' },
+  staged: { label: '服务器暂存', tone: 'green' },
+  segments: { label: '分卷下载', tone: 'blue' },
   aliyunpan: { label: '阿里云盘', tone: 'blue' },
 }
+
+const DEFAULT_FILTER_SOURCES = ['webui', 'webdav', 'local', 'remote', 'staged']
 
 const STATUS_LABEL: Record<string, string> = {
   pending: '排队中',
@@ -92,28 +92,15 @@ const STATUS_LABEL: Record<string, string> = {
   expired: '已过期',
 }
 
-/**
- * What the event stream last said about a server-driven transfer.
- *
- * The transfer list is a snapshot, and refetching it is the slow way to learn
- * that four more megabytes landed. Progress events already carry the byte
- * count and the rate, so they are applied straight to the row and the refetch
- * is left to catch the things an event does not carry — a row appearing, a
- * status settling, a record being deleted.
- */
 interface LiveSnapshot {
   done: number
   total: number
   speed: number
-  /** When the event arrived, so a stalled transfer stops claiming a speed. */
   at: number
 }
 
-/** How long an event's speed is still a description of what is happening. */
 const LIVE_SPEED_TTL = 5000
-/** Refetch at most this often while events are streaming in. */
 const RELOAD_INTERVAL = 1200
-/** And poll this often while anything is moving, in case the stream is not. */
 const ACTIVE_POLL_INTERVAL = 2000
 
 function liveFromEvent(event: ServerEvent): { key: string; value: LiveSnapshot } | null {
@@ -141,10 +128,17 @@ function liveSpeed(snapshot?: LiveSnapshot): number {
   return Date.now() - snapshot.at < LIVE_SPEED_TTL ? snapshot.speed : 0
 }
 
+function sourceMeta(source: string) {
+  return SOURCE_META[source] ?? { label: source || 'WebUI', tone: 'blue' as const }
+}
+
 export function Transfers() {
+  const { refreshTransferSummary } = useApp()
   const [local, setLocal] = useState<Transfer[]>([])
   const [localDownloads, setLocalDownloads] = useState<LocalDownload[]>([])
   const [remote, setRemote] = useState<TransferRow[]>([])
+  const [serverSummary, setServerSummary] = useState<TransferSummary | null>(null)
+  const [serverSources, setServerSources] = useState<string[]>([])
   const [live, setLive] = useState<Map<string, LiveSnapshot>>(() => new Map())
   const [loading, setLoading] = useState(true)
 
@@ -156,7 +150,7 @@ export function Transfers() {
   const [customTo, setCustomTo] = useState('')
   const [search, setSearch] = useState('')
   const [density, setDensity] = useState<Density>(
-    () => (localStorage.getItem('tdrive.transferDensity') as Density) || 'compact',
+    () => (localStorage.getItem('tdrive.transferDensity') as Density) || 'comfortable',
   )
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -164,7 +158,10 @@ export function Transfers() {
   useEffect(() => uploads.subscribe(setLocal), [])
   useEffect(() => downloads.subscribe(setLocalDownloads), [])
 
-  const range = useMemo(() => dateRange(datePreset, customFrom, customTo), [datePreset, customFrom, customTo])
+  const range = useMemo(
+    () => dateRange(datePreset, customFrom, customTo),
+    [datePreset, customFrom, customTo],
+  )
 
   const reload = useCallback(async () => {
     try {
@@ -178,8 +175,8 @@ export function Transfers() {
         limit: 400,
       })
       setRemote(result.transfers)
-      // Drop the event-stream overlay for anything the list no longer has, so
-      // the map does not accumulate a snapshot per transfer for the session.
+      if (result.summary) setServerSummary(result.summary)
+      if (result.sources) setServerSources(result.sources)
       setLive((prev) => {
         if (prev.size === 0) return prev
         const alive = new Set(result.transfers.map((row) => `${row.kind}:${row.id}`))
@@ -187,7 +184,7 @@ export function Transfers() {
         return next.size === prev.size ? prev : next
       })
     } catch {
-      /* a failed refresh leaves the previous list rather than blanking it */
+      /* keep previous list on transient network error */
     } finally {
       setLoading(false)
     }
@@ -197,17 +194,10 @@ export function Transfers() {
     void reload()
   }, [reload])
 
-  // The subscription below must not be torn down and rebuilt every time a
-  // filter changes, so it reaches the current reload through a ref.
   const reloadRef = useRef(reload)
   reloadRef.current = reload
 
   useEffect(() => {
-    // Coalesce the refetch; do not debounce it. Progress events arrive several
-    // times a second for as long as a transfer runs, so a debounce cancelled
-    // itself on every event and the list only refreshed once everything had
-    // stopped — which is why this page appeared frozen until it was refreshed
-    // by hand. The first event schedules the refetch and the rest ride along.
     let timer: number | undefined
     const scheduleReload = () => {
       if (timer !== undefined) return
@@ -225,8 +215,6 @@ export function Transfers() {
         const previous = next.get(update.key)
         next.set(update.key, {
           ...update.value,
-          // Upload callbacks for parts in flight can arrive out of order, and
-          // a byte count that goes backwards reads as a stall.
           done: Math.max(update.value.done, previous?.done ?? 0),
         })
         return next
@@ -250,20 +238,15 @@ export function Transfers() {
     [local, localDownloads, remote, live],
   )
 
-  const hasActive = rows.some((row) => row.active)
+  const hasActive = rows.some((row) => row.active) || (serverSummary?.activeCount ?? 0) > 0
 
-  // A poll on top of the stream. Events are one long-lived HTTP response, and
-  // a proxy that buffers it or a machine that slept leaves the page silently
-  // stale; two seconds of polling while something is moving costs nothing and
-  // means "in progress" is never a lie for long.
   useEffect(() => {
     if (!hasActive) return
     const timer = window.setInterval(() => void reloadRef.current(), ACTIVE_POLL_INTERVAL)
     return () => window.clearInterval(timer)
   }, [hasActive])
 
-  // The server already applied the filters to its own rows; the live local
-  // ones have to be filtered here so the two halves agree.
+  // Client-side filter ensures local browser rows agree with server-filtered rows.
   const visible = useMemo(() => {
     return rows.filter((row) => {
       if (kind !== 'all' && row.kind !== kind) return false
@@ -276,20 +259,59 @@ export function Transfers() {
     })
   }, [kind, range.from, range.to, rows, search, sources, statuses])
 
+  // Unfiltered server summary combined with live browser-driven speeds so header
+  // pills stay truthful even when viewing a filtered subset like "失败".
   const stats = useMemo(() => {
-    const active = visible.filter((r) => r.active)
-    const up = active.filter((r) => r.kind === 'upload')
-    const down = active.filter((r) => r.kind === 'download')
+    const localUpActive = local.filter((t) => t.state === 'uploading' || t.state === 'queued')
+    const localDownActive = localDownloads.filter((d) =>
+      ['queued', 'preparing', 'downloading', 'merging'].includes(d.state),
+    )
+    const localUpSpeed = localUpActive.reduce((sum, t) => sum + (t.speed ?? 0), 0)
+    const localDownSpeed = localDownActive.reduce((sum, d) => sum + (d.speed ?? 0), 0)
+
+    const liveRowUp = rows.filter((r) => r.active && r.kind === 'upload').reduce((sum, r) => sum + r.speed, 0)
+    const liveRowDown = rows.filter((r) => r.active && r.kind === 'download').reduce((sum, r) => sum + r.speed, 0)
+
+    const active = Math.max(
+      serverSummary?.activeCount ?? 0,
+      localUpActive.length + localDownActive.length,
+    )
+    const upSpeed = Math.max(serverSummary?.uploadSpeed ?? 0, localUpSpeed, liveRowUp)
+    const downSpeed = Math.max(serverSummary?.downloadSpeed ?? 0, localDownSpeed, liveRowDown)
+
+    if (serverSummary) {
+      return {
+        active,
+        upSpeed,
+        downSpeed,
+        doneToday: serverSummary.completedToday,
+        bytesToday: serverSummary.bytesToday,
+        totalFinished: serverSummary.totalFinished,
+      }
+    }
+
     const todayStart = startOfDay(Date.now())
     const doneToday = rows.filter((r) => !r.active && (r.finishedAt ?? r.createdAt) >= todayStart)
     return {
-      active: active.length,
-      upSpeed: up.reduce((sum, r) => sum + r.speed, 0),
-      downSpeed: down.reduce((sum, r) => sum + r.speed, 0),
+      active: rows.filter((r) => r.active).length,
+      upSpeed: liveRowUp,
+      downSpeed: liveRowDown,
       doneToday: doneToday.length,
       bytesToday: doneToday.reduce((sum, r) => sum + r.total, 0),
+      totalFinished: rows.filter((r) => !r.active).length,
     }
-  }, [rows, visible])
+  }, [local, localDownloads, rows, serverSummary])
+
+  // Combine standard source chips with any extra plugin sources discovered by the server.
+  const sourceChips = useMemo(() => {
+    const ordered = [...DEFAULT_FILTER_SOURCES]
+    for (const s of serverSources) {
+      if (!ordered.includes(s) && s !== 'direct' && s !== 'segments') {
+        ordered.push(s)
+      }
+    }
+    return ordered
+  }, [serverSources])
 
   const finished = visible.filter((r) => !r.active)
   const selectedRows = visible.filter((r) => selected.has(r.id))
@@ -305,43 +327,45 @@ export function Transfers() {
   const deleteSelected = async () => {
     const removable = selectedRows.filter((r) => !r.active)
     if (removable.length === 0) {
-      // Deleting a row out from under a running transfer would orphan it, so
-      // say what to do instead of doing nothing.
       toast('选中的传输任务仍在进行，请先取消再删除', 'info')
       return
     }
-    if (!confirm(`确定删除 ${removable.length} 条传输记录？服务器上的暂存文件将一并清除。`)) return
+    const ok = await confirmDialog({
+      title: `删除 ${removable.length} 条传输记录？`,
+      description: '服务器上的对应暂存文件将一并清除，网盘中已完成上传的文件不受影响。',
+      confirmLabel: '删除',
+      danger: true,
+    })
+    if (!ok) return
     try {
       await api.deleteTransfers({ ids: removable.map((r) => r.id) })
       toast(`已删除 ${removable.length} 条记录`, 'success')
       setSelected(new Set())
       uploads.clearFinished()
       downloads.clearFinished()
-      await reload()
+      await Promise.all([reload(), refreshTransferSummary()])
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), 'error')
     }
   }
 
   const clearFinished = async (scope: 'filtered' | 'all') => {
-    const message =
-      scope === 'all'
-        ? '确定清空所有已结束的传输记录？服务器上的暂存文件将一并清除。'
-        : `确定清空当前筛选出的 ${finished.length} 条已结束记录？`
-    if (!confirm(message)) return
+    const ok = await confirmDialog({
+      title: scope === 'all' ? '清空全部已结束记录？' : `清除当前筛选出的 ${finished.length} 条记录？`,
+      description: '对应的服务器暂存文件将一并释放，网盘内已保存的文件不受影响。',
+      confirmLabel: scope === 'all' ? '清空全部' : '清除',
+      danger: true,
+    })
+    if (!ok) return
     try {
       const result = await api.deleteTransfers(
-        scope === 'all'
-          ? {}
-          : {
-              ids: finished.map((r) => r.id),
-            },
+        scope === 'all' ? {} : { ids: finished.map((r) => r.id) },
       )
       toast(`已清除 ${result.removed} 条记录`, 'success')
       uploads.clearFinished()
       downloads.clearFinished()
       setSelected(new Set())
-      await reload()
+      await Promise.all([reload(), refreshTransferSummary()])
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), 'error')
     }
@@ -354,57 +378,128 @@ export function Transfers() {
         downloads.clearFinished()
       }
       await api.deleteTransfer(row.kind, row.id)
-      await reload()
+      await Promise.all([reload(), refreshTransferSummary()])
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), 'error')
     }
   }
 
   const cancel = async (row: Row) => {
-    // A cancellation that quietly fails is how a stuck transfer becomes a
-    // permanent one: it stays "in progress", so the list offers no delete
-    // button either. Report what went wrong instead of swallowing it.
     try {
       if (row.kind === 'upload') {
-        // Awaited: the manager stops the request here and the transfer on the
-        // server, and a refusal from either has to reach the toast below rather
-        // than leaving a row that says cancelled while the upload continues.
         if (row.localId) await uploads.cancel(row.localId)
         else await api.cancelUpload(row.id)
       } else {
         if (row.localId) downloads.cancel(row.localId)
         else await api.cancelDownload(row.id)
       }
-      await reload()
+      await Promise.all([reload(), refreshTransferSummary()])
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), 'error')
     }
   }
 
   const filtersActive =
-    statuses.size > 0 || sources.size > 0 || datePreset !== 'any' || search.trim() !== ''
+    kind !== 'all' || statuses.size > 0 || sources.size > 0 || datePreset !== 'any' || search.trim() !== ''
+
+  const resetFilters = () => {
+    setKind('all')
+    setStatuses(new Set())
+    setSources(new Set())
+    setDatePreset('any')
+    setCustomFrom('')
+    setCustomTo('')
+    setSearch('')
+  }
+
+  const toggleExpand = (id: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const openRowMenu = (row: Row, position: { x: number; y: number }) => {
+    openContextMenu(
+      position,
+      [
+        {
+          id: 'toggle-detail',
+          label: expanded.has(row.id) ? '收起详情' : '查看详情',
+          icon: <ChevronDown size={15} />,
+          onSelect: () => toggleExpand(row.id),
+        },
+        {
+          id: 'copy-name',
+          label: '复制文件名',
+          icon: <ClipboardCopy size={15} />,
+          onSelect: () =>
+            void copyText(row.name).then((ok) =>
+              toast(ok ? '文件名已复制' : COPY_FAILED, ok ? 'success' : 'error'),
+            ),
+        },
+        {
+          id: 'cancel',
+          label: '取消传输',
+          icon: <Ban size={15} />,
+          separated: true,
+          danger: true,
+          hidden: !row.active,
+          onSelect: () => void cancel(row),
+        },
+        {
+          id: 'delete',
+          label: '删除记录',
+          icon: <Trash2 size={15} />,
+          separated: true,
+          danger: true,
+          hidden: row.active,
+          onSelect: () => void removeOne(row),
+        },
+      ],
+      row.name,
+    )
+  }
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
-      <div className="sticky top-0 z-20 shrink-0 border-b border-[var(--line)] bg-[var(--bg)]/90 backdrop-blur">
-        <div className="mx-auto w-full max-w-5xl px-4 pt-4 sm:px-6">
-          <div className="mb-3 flex flex-wrap items-center gap-3">
-            <h1 className="display text-lg">传输</h1>
+    <div className="flex h-full min-h-0 flex-1 flex-col bg-[var(--surface)]">
+      {/* Header + Filter Controls */}
+      <header className="shrink-0 border-b border-[var(--line)] bg-[var(--surface)] px-4 pb-3.5 pt-4 sm:px-7">
+        <div className="mx-auto w-full max-w-6xl space-y-3.5">
+          {/* Top Row: Title, Summary Pills, Pill Search, Actions */}
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-[22px] font-normal tracking-tight text-[var(--ink)]">传输活动</h1>
             <SummaryBar {...stats} />
-            <div className="ml-auto flex items-center gap-1">
+
+            <div className="ml-auto flex w-full items-center gap-1.5 sm:w-auto">
+              <div className="relative flex-1 sm:w-60 sm:flex-none">
+                <Search
+                  size={15}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--faint)]"
+                />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="在传输记录中搜索"
+                  className="search-pill"
+                />
+              </div>
               <IconButton
                 label={density === 'compact' ? '切换为舒适密度' : '切换为紧凑密度'}
                 onClick={() => setDensityMode(density === 'compact' ? 'comfortable' : 'compact')}
               >
-                {density === 'compact' ? <Rows3 size={15} /> : <Rows2 size={15} />}
+                {density === 'compact' ? <Rows3 size={16} /> : <Rows2 size={16} />}
               </IconButton>
               <IconButton label="刷新" onClick={() => void reload()}>
-                <RotateCw size={15} />
+                <RotateCw size={16} />
               </IconButton>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pb-3">
+          {/* Filter Chips Row */}
+          <div className="flex flex-wrap items-center gap-2">
             <Segmented
               value={kind}
               onChange={(next) => {
@@ -418,187 +513,167 @@ export function Transfers() {
               ]}
             />
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(['running', 'complete', 'failed', 'cancelled'] as const).map((status) => (
-                <Chip
-                  key={status}
-                  active={statuses.has(status)}
-                  tone="neutral"
-                  onClick={() => toggleFilter(statuses, setStatuses, status)}
-                >
-                  {STATUS_LABEL[status]}
-                </Chip>
-              ))}
-            </div>
+            <div className="hidden h-5 w-px bg-[var(--line)] sm:block" />
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {Object.entries(SOURCE_META)
-                .filter(([key]) => ['webui', 'webdav', 'local', 'remote', 'aliyunpan', 'staged'].includes(key))
-                .map(([key, meta]) => (
-                  <Chip
-                    key={key}
-                    active={sources.has(key)}
-                    tone={meta.tone}
-                    onClick={() => toggleFilter(sources, setSources, key)}
-                  >
-                    {meta.label}
-                  </Chip>
-                ))}
-            </div>
-
-            <Select
-              className="!w-auto !py-1.5 text-xs"
-              value={datePreset}
-              onChange={(e) => setDatePreset(e.target.value as DatePreset)}
-            >
-              <option value="any">全部时间</option>
-              <option value="today">今天</option>
-              <option value="week">近 7 天</option>
-              <option value="month">近 30 天</option>
-              <option value="custom">自定义…</option>
-            </Select>
-
-            {datePreset === 'custom' && (
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="date"
-                  value={customFrom}
-                  onChange={(e) => setCustomFrom(e.target.value)}
-                  className="input !w-auto !py-1.5 text-xs"
-                />
-                <span className="text-xs text-[var(--faint)]">至</span>
-                <input
-                  type="date"
-                  value={customTo}
-                  onChange={(e) => setCustomTo(e.target.value)}
-                  className="input !w-auto !py-1.5 text-xs"
-                />
-              </div>
-            )}
-
-            <div className="relative ml-auto min-w-40 flex-1 sm:max-w-56 sm:flex-none">
-              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--faint)]" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="搜索文件名"
-                className="input !py-1.5 !pl-7 text-xs"
-              />
-            </div>
-
-            {filtersActive && (
-              <IconButton
-                label="清除筛选"
-                onClick={() => {
-                  setStatuses(new Set())
-                  setSources(new Set())
-                  setDatePreset('any')
-                  setSearch('')
-                }}
+            {(['running', 'complete', 'failed', 'cancelled'] as const).map((status) => (
+              <Chip
+                key={status}
+                active={statuses.has(status)}
+                onClick={() => toggleFilter(statuses, setStatuses, status)}
               >
-                <X size={14} />
-              </IconButton>
-            )}
-          </div>
+                {STATUS_LABEL[status]}
+              </Chip>
+            ))}
 
-          {(selected.size > 0 || finished.length > 0) && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-[var(--line)] py-2 text-xs">
+            <div className="hidden h-5 w-px bg-[var(--line)] sm:block" />
+
+            {sourceChips.map((key) => {
+              const meta = sourceMeta(key)
+              return (
+                <Chip
+                  key={key}
+                  active={sources.has(key)}
+                  onClick={() => toggleFilter(sources, setSources, key)}
+                >
+                  {meta.label}
+                </Chip>
+              )
+            })}
+
+            <div className="ml-auto flex flex-wrap items-center gap-1.5">
+              <Select
+                className="!h-[30px] !w-auto !rounded-lg !px-2.5 !py-0 text-xs"
+                value={datePreset}
+                onChange={(e) => setDatePreset(e.target.value as DatePreset)}
+              >
+                <option value="any">全部时间</option>
+                <option value="today">今天</option>
+                <option value="week">近 7 天</option>
+                <option value="month">近 30 天</option>
+                <option value="custom">自定义…</option>
+              </Select>
+
+              {datePreset === 'custom' && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    value={customFrom}
+                    onChange={(e) => setCustomFrom(e.target.value)}
+                    className="input !h-[30px] !w-auto !py-0 text-xs"
+                  />
+                  <span className="text-xs text-[var(--faint)]">至</span>
+                  <input
+                    type="date"
+                    value={customTo}
+                    onChange={(e) => setCustomTo(e.target.value)}
+                    className="input !h-[30px] !w-auto !py-0 text-xs"
+                  />
+                </div>
+              )}
+
+              {filtersActive && (
+                <IconButton label="清除筛选" onClick={resetFilters} className="!size-7.5">
+                  <X size={15} />
+                </IconButton>
+              )}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Transfer List */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-7">
+        <div className="mx-auto w-full max-w-6xl">
+          {/* Batch Selection / Clear Bar */}
+          {(selected.size > 0 || finished.length > 0 || stats.totalFinished > 0) && (
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
               {selected.size > 0 ? (
-                <>
-                  <span className="text-[var(--muted)]">已选 {selected.size} 条</span>
-                  <button
-                    className="btn btn-danger !px-2 !py-1 text-xs"
-                    onClick={() => void deleteSelected()}
-                  >
-                    <Trash2 size={13} />
+                <div className="flex items-center gap-2">
+                  <span className="font-medium text-[var(--primary)]">已选 {selected.size} 条</span>
+                  <Button variant="danger" size="sm" icon={<Trash2 size={13} />} onClick={() => void deleteSelected()}>
                     删除所选
-                  </button>
-                  <button className="btn btn-ghost !px-2 !py-1 text-xs" onClick={() => setSelected(new Set())}>
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
                     取消选择
-                  </button>
-                </>
+                  </Button>
+                </div>
               ) : (
                 <>
-                  <span className="text-[var(--faint)]">{finished.length} 条已结束</span>
-                  <button
-                    className="btn btn-ghost !px-2 !py-1 text-xs"
-                    onClick={() => void clearFinished('filtered')}
-                  >
-                    清除当前筛选
-                  </button>
-                  <button
-                    className="btn btn-ghost !px-2 !py-1 text-xs text-[var(--color-danger)]"
-                    onClick={() => void clearFinished('all')}
-                  >
-                    清空全部记录
-                  </button>
+                  <span className="text-[var(--faint)]">
+                    共 {visible.length} 条记录
+                    {finished.length > 0 ? ` · ${finished.length} 条已结束` : ''}
+                  </span>
+                  <div className="flex items-center gap-3">
+                    {finished.length > 0 && filtersActive && (
+                      <button
+                        type="button"
+                        onClick={() => void clearFinished('filtered')}
+                        className="cursor-pointer font-medium text-[var(--primary)] hover:underline"
+                      >
+                        清除当前筛选
+                      </button>
+                    )}
+                    {(stats.totalFinished > 0 || finished.length > 0) && (
+                      <button
+                        type="button"
+                        onClick={() => void clearFinished('all')}
+                        className="cursor-pointer font-medium text-[var(--color-danger)] hover:underline"
+                      >
+                        清空全部记录
+                      </button>
+                    )}
+                  </div>
                 </>
               )}
             </div>
           )}
-        </div>
-      </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-5xl px-4 py-3 sm:px-6">
           {loading ? (
             <div className="flex justify-center py-20">
               <Spinner />
             </div>
           ) : visible.length === 0 ? (
             <EmptyState
-              icon={<Inbox size={30} />}
+              icon={<Inbox size={28} />}
               title={filtersActive ? '无符合条件的传输任务' : '暂无传输记录'}
               description={
                 filtersActive
                   ? '尝试调整或清除筛选条件以查看全部记录。'
-                  : '文件上传、下载与离线下载进度均在此展示。'
+                  : '文件上传、下载、VPS 本地写入与离线下载进度均在此展示。'
               }
               action={
                 filtersActive ? (
-                  <Button
-                    onClick={() => {
-                      setStatuses(new Set())
-                      setSources(new Set())
-                      setDatePreset('any')
-                      setSearch('')
-                      setKind('all')
-                    }}
-                  >
+                  <Button variant="tonal" onClick={resetFilters}>
                     清除筛选
                   </Button>
                 ) : undefined
               }
             />
           ) : (
-            <div className={clsx('divide-y divide-[var(--line)]')}>
-              {visible.map((row) => (
-                <TransferRowView
-                  key={`${row.kind}:${row.id}`}
-                  row={row}
-                  density={density}
-                  selected={selected.has(row.id)}
-                  expanded={expanded.has(row.id)}
-                  onToggleSelect={() =>
-                    setSelected((prev) => {
-                      const next = new Set(prev)
-                      if (next.has(row.id)) next.delete(row.id)
-                      else next.add(row.id)
-                      return next
-                    })
-                  }
-                  onToggleExpand={() =>
-                    setExpanded((prev) => {
-                      const next = new Set(prev)
-                      if (next.has(row.id)) next.delete(row.id)
-                      else next.add(row.id)
-                      return next
-                    })
-                  }
-                  onCancel={() => void cancel(row)}
-                  onDelete={() => void removeOne(row)}
-                />
-              ))}
+            <div className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)]">
+              <div className="divide-y divide-[var(--line)]">
+                {visible.map((row) => (
+                  <TransferRowView
+                    key={`${row.kind}:${row.id}`}
+                    row={row}
+                    density={density}
+                    selected={selected.has(row.id)}
+                    expanded={expanded.has(row.id)}
+                    onToggleSelect={() =>
+                      setSelected((prev) => {
+                        const next = new Set(prev)
+                        if (next.has(row.id)) next.delete(row.id)
+                        else next.add(row.id)
+                        return next
+                      })
+                    }
+                    onToggleExpand={() => toggleExpand(row.id)}
+                    onCancel={() => void cancel(row)}
+                    onDelete={() => void removeOne(row)}
+                    onContextMenu={(pos) => openRowMenu(row, pos)}
+                  />
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -621,28 +696,30 @@ function SummaryBar({
   bytesToday: number
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted)]">
+    <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
       {active > 0 ? (
-        <span className="flex items-center gap-1.5">
-          <span className="size-1.5 animate-pulse rounded-full bg-[var(--color-clay)]" />
+        <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-[var(--selected-soft)] px-3 font-medium text-[var(--primary)]">
+          <span className="size-1.5 animate-pulse rounded-full bg-[var(--primary)]" />
           进行中 {active}
         </span>
       ) : (
-        <span className="text-[var(--faint)]">空闲</span>
+        <span className="inline-flex h-7 items-center rounded-full bg-[var(--sunk)] px-3 text-[var(--faint)]">
+          空闲
+        </span>
       )}
       {upSpeed > 0 && (
-        <span className="flex items-center gap-1 tabular-nums">
-          <UploadIcon size={11} />
+        <span className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--sunk)] px-3 text-[var(--muted)]">
+          <UploadIcon size={12} className="text-[var(--primary)]" />
           {formatSpeed(upSpeed)}
         </span>
       )}
       {downSpeed > 0 && (
-        <span className="flex items-center gap-1 tabular-nums">
-          <Download size={11} />
+        <span className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--sunk)] px-3 text-[var(--muted)]">
+          <Download size={12} className="text-[var(--primary)]" />
           {formatSpeed(downSpeed)}
         </span>
       )}
-      <span className="text-[var(--faint)]">
+      <span className="inline-flex h-7 items-center rounded-full bg-[var(--sunk)] px-3 text-[var(--muted)]">
         今日完成 {doneToday} 个 · {formatBytes(bytesToday)}
       </span>
     </div>
@@ -658,6 +735,7 @@ function TransferRowView({
   onToggleExpand,
   onCancel,
   onDelete,
+  onContextMenu,
 }: {
   row: Row
   density: Density
@@ -667,142 +745,182 @@ function TransferRowView({
   onToggleExpand: () => void
   onCancel: () => void
   onDelete: () => void
+  onContextMenu: (pos: { x: number; y: number }) => void
 }) {
   const pct = row.total > 0 ? Math.min(100, (row.done / row.total) * 100) : 0
-  const source = SOURCE_META[row.source] ?? SOURCE_META.webui
+  const meta = sourceMeta(row.source)
+  const normStatus = normalizeStatus(row.status)
 
   return (
     <div
+      onContextMenu={(e) => {
+        e.preventDefault()
+        onContextMenu({ x: e.clientX, y: e.clientY })
+      }}
       className={clsx(
-        'group relative',
-        density === 'compact' ? 'py-1.5' : 'py-3',
-        selected && 'bg-[var(--clay-soft)]/40',
+        'group relative transition-colors',
+        density === 'compact' ? 'px-4 py-2.5' : 'px-4.5 py-3.5',
+        selected
+          ? 'bg-[var(--selected)]'
+          : row.active
+            ? 'bg-[var(--selected-soft)]/55'
+            : 'hover:bg-[var(--sunk)]/65',
       )}
     >
-      {/* Progress is the row's own background rather than a separate bar: it
-          saves a line of height per row without losing the information. */}
-      {row.active && (
-        <div
-          className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--clay-soft)]/60 transition-[width] duration-500"
-          style={{ width: `${pct}%` }}
-        />
-      )}
-
-      <div className="relative flex items-center gap-2.5 px-2">
-        <button
-          onClick={onToggleSelect}
-          aria-label="选择"
+      <div className="flex items-center gap-3">
+        <Checkbox
+          checked={selected}
+          onChange={onToggleSelect}
+          label={`选择 ${row.name}`}
           className={clsx(
-            'flex size-4 shrink-0 items-center justify-center rounded border transition-colors',
-            selected
-              ? 'border-[var(--color-clay)] bg-[var(--color-clay)] text-white'
-              : 'border-[var(--line-strong)] opacity-0 group-hover:opacity-100',
+            'transition-opacity sm:opacity-0 sm:group-hover:opacity-100',
+            selected && 'sm:!opacity-100',
           )}
-        >
-          {selected && <Check size={11} />}
-        </button>
+        />
 
         <StateIcon row={row} />
 
-        <button onClick={onToggleExpand} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-          <span className="truncate text-sm">{row.name}</span>
-          {row.segmentCount > 1 && (
-            <span className="chip shrink-0" title={`${row.segmentCount} 个分卷`}>
-              <Layers size={10} />
-              {row.segmentCount}
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={onToggleExpand}
+            className="flex w-full cursor-pointer items-center gap-2 text-left"
+          >
+            <span className={clsx('truncate text-sm text-[var(--ink)]', row.active && 'font-medium')}>
+              {row.name}
             </span>
-          )}
-          {density === 'comfortable' && (
-            <span className={clsx('chip shrink-0 !border-transparent', toneClass(source.tone))}>
-              {source.label}
-            </span>
-          )}
-        </button>
-
-        <div className="flex shrink-0 items-center gap-3 text-xs tabular-nums text-[var(--muted)]">
-          {row.active ? (
-            <>
-              {row.speed > 0 && (
-                <span className="hidden font-medium text-[var(--color-clay)] sm:inline">
-                  {formatSpeed(row.speed)}
-                </span>
-              )}
-              <span className="hidden sm:inline">
-                {formatBytes(row.done)} / {formatBytes(row.total)}
+            {row.segmentCount > 1 && (
+              <span
+                className="chip shrink-0 !bg-[var(--selected-soft)] !text-[var(--primary)]"
+                title={`${row.segmentCount} 个分卷`}
+              >
+                <Layers size={10} />
+                {row.segmentCount} 卷
               </span>
-              <span className="w-9 text-right sm:hidden">{Math.round(pct)}%</span>
-            </>
+            )}
+            <span className={clsx('chip hidden shrink-0 sm:inline-flex', toneClass(meta.tone))}>
+              {meta.label}
+            </span>
+            {normStatus === 'failed' && (
+              <span className="chip shrink-0 !bg-[var(--danger-soft)] !text-[var(--color-danger)]">
+                失败
+              </span>
+            )}
+          </button>
+
+          {row.active && (
+            <div className="mt-2 max-w-lg">
+              <Progress value={pct} />
+            </div>
+          )}
+
+          {row.error && !expanded && (
+            <p className="mt-1 truncate text-xs text-[var(--color-danger)]">{row.error}</p>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-4 text-xs tabular-nums">
+          {row.active ? (
+            <div className="text-right">
+              <div className="font-medium text-[var(--primary)]">
+                {row.speed > 0 ? `${formatSpeed(row.speed)} · ` : ''}
+                {Math.round(pct)}%
+              </div>
+              <div className="mt-0.5 hidden text-[var(--faint)] sm:block">
+                {formatBytes(row.done)} / {formatBytes(row.total)}
+              </div>
+            </div>
           ) : (
-            <>
+            <div className="flex items-center gap-4 text-[var(--muted)]">
               {row.avgSpeed > 0 && (
                 <span className="hidden text-[var(--faint)] sm:inline" title="平均速度">
                   均 {formatSpeed(row.avgSpeed)}
                 </span>
               )}
               <span>{formatBytes(row.total)}</span>
-              <span className="hidden text-[var(--faint)] lg:inline" title={formatDateTime(row.createdAt)}>
+              <span
+                className="hidden min-w-16 text-right text-[var(--faint)] lg:inline"
+                title={formatDateTime(row.createdAt)}
+              >
                 {formatDate(row.finishedAt ?? row.createdAt)}
               </span>
-            </>
+            </div>
           )}
-        </div>
 
-        <div className="flex shrink-0 items-center">
-          {row.active ? (
-            <IconButton label="取消" onClick={onCancel} className="!p-1.5">
-              <Ban size={14} />
-            </IconButton>
-          ) : (
-            <IconButton
-              label="删除记录"
-              onClick={onDelete}
-              className="!p-1.5 opacity-0 group-hover:opacity-100"
-            >
-              <Trash2 size={14} />
-            </IconButton>
-          )}
-          <ChevronDown
-            size={14}
-            className={clsx(
-              'shrink-0 text-[var(--faint)] transition-transform',
-              expanded && 'rotate-180',
+          <div className="flex items-center gap-0.5">
+            {row.active ? (
+              <IconButton label="取消传输" onClick={onCancel} className="!size-8">
+                <Ban size={15} />
+              </IconButton>
+            ) : (
+              <IconButton
+                label="删除记录"
+                onClick={onDelete}
+                className="!size-8 opacity-0 transition-opacity group-hover:opacity-100"
+              >
+                <Trash2 size={15} />
+              </IconButton>
             )}
-          />
+            <IconButton label={expanded ? '收起详情' : '展开详情'} onClick={onToggleExpand} className="!size-8">
+              <ChevronDown
+                size={15}
+                className={clsx('transition-transform duration-150', expanded && 'rotate-180')}
+              />
+            </IconButton>
+          </div>
         </div>
       </div>
 
-      {(expanded || row.error) && (
-        <div className="relative mt-1.5 space-y-1 px-2 pl-12 text-xs text-[var(--muted)]">
+      {expanded && (
+        <div className="mt-3 ml-0 space-y-2 rounded-xl bg-[var(--sunk)] px-4 py-3 text-xs sm:ml-14">
           {row.error && <p className="text-[var(--color-danger)]">{row.error}</p>}
-          {row.note && <p className="text-[var(--faint)]">{row.note}</p>}
-          {expanded && (
-            <dl className="grid gap-x-6 gap-y-0.5 sm:grid-cols-2">
-              <Detail label="来源" value={source.label} />
-              <Detail label="状态" value={STATUS_LABEL[normalizeStatus(row.status)] ?? row.status} />
-              <Detail label="开始" value={row.startedAt ? formatDateTime(row.startedAt) : '—'} />
-              <Detail label="用时" value={elapsedLabel(row)} />
-              <Detail label="平均速度" value={row.avgSpeed > 0 ? formatSpeed(row.avgSpeed) : '—'} />
-              <Detail label="创建" value={formatDateTime(row.createdAt)} />
-            </dl>
-          )}
+          {row.note && <p className="text-[var(--muted)]">{row.note}</p>}
+          <dl className="grid gap-x-6 gap-y-2 tabular-nums sm:grid-cols-3">
+            <Detail label="传输来源" value={meta.label} />
+            <Detail
+              label="当前状态"
+              value={STATUS_LABEL[normStatus] ?? row.status}
+              tone={normStatus === 'complete' || normStatus === 'ready' ? 'success' : normStatus === 'failed' ? 'danger' : undefined}
+            />
+            <Detail label="平均速度" value={row.avgSpeed > 0 ? formatSpeed(row.avgSpeed) : '—'} />
+            <Detail label="开始时间" value={row.startedAt ? formatDateTime(row.startedAt) : '—'} />
+            <Detail label="总计用时" value={elapsedLabel(row)} />
+            <Detail label="创建时间" value={formatDateTime(row.createdAt)} />
+          </dl>
         </div>
       )}
     </div>
   )
 }
 
-function Detail({ label, value }: { label: string; value: string }) {
+function Detail({
+  label,
+  value,
+  tone,
+}: {
+  label: string
+  value: string
+  tone?: 'success' | 'danger'
+}) {
   return (
     <div className="flex justify-between gap-3">
-      <dt className="text-[var(--faint)]">{label}</dt>
-      <dd className="truncate">{value}</dd>
+      <dt className="shrink-0 text-[var(--faint)]">{label}</dt>
+      <dd
+        className={clsx(
+          'truncate font-medium',
+          tone === 'success'
+            ? 'text-[var(--color-success)]'
+            : tone === 'danger'
+              ? 'text-[var(--color-danger)]'
+              : 'text-[var(--ink)]',
+        )}
+      >
+        {value}
+      </dd>
     </div>
   )
 }
 
-/** How long a transfer has been going, counted to now while it is still
- *  running. Waiting for a finish time meant a transfer showed a dash for its
- *  entire run, which is precisely when the number is worth reading. */
 function elapsedLabel(row: Row): string {
   if (!row.startedAt) return '—'
   const until = row.finishedAt ?? (row.active ? Date.now() : undefined)
@@ -814,22 +932,22 @@ function StateIcon({ row }: { row: Row }) {
   const status = normalizeStatus(row.status)
   if (status === 'complete' || status === 'ready') {
     return (
-      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[var(--color-success)]/12">
-        <Check size={12} className="text-[var(--color-success)]" />
+      <span className="flex size-8.5 shrink-0 items-center justify-center rounded-full bg-[var(--success-soft)] text-[var(--color-success)]">
+        <Check size={16} strokeWidth={2.3} />
       </span>
     )
   }
   if (status === 'failed') {
     return (
-      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[var(--color-danger)]/12">
-        <AlertTriangle size={11} className="text-[var(--color-danger)]" />
+      <span className="flex size-8.5 shrink-0 items-center justify-center rounded-full bg-[var(--danger-soft)] text-[var(--color-danger)]">
+        <AlertTriangle size={15} />
       </span>
     )
   }
   if (status === 'cancelled' || status === 'expired') {
     return (
-      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[var(--sunk)]">
-        <Ban size={11} className="text-[var(--faint)]" />
+      <span className="flex size-8.5 shrink-0 items-center justify-center rounded-full bg-[var(--sunk)] text-[var(--faint)]">
+        <Ban size={15} />
       </span>
     )
   }
@@ -850,44 +968,38 @@ function StateIcon({ row }: { row: Row }) {
             : UploadIcon
 
   return (
-    <span className="flex size-5 shrink-0 items-center justify-center">
-      <Icon size={13} className="text-[var(--color-clay)]" />
+    <span className="flex size-8.5 shrink-0 items-center justify-center rounded-full bg-[var(--selected-soft)] text-[var(--primary)]">
+      <Icon size={16} />
     </span>
   )
 }
 
-function toneClass(tone: string): string {
+function toneClass(tone: 'blue' | 'green' | 'neutral'): string {
   switch (tone) {
     case 'blue':
-      return '!bg-blue-500/12 !text-blue-600 dark:!text-blue-400'
+      return '!bg-[var(--selected-soft)] !text-[var(--primary)]'
     case 'green':
-      return '!bg-green-500/12 !text-green-700 dark:!text-green-400'
-    case 'purple':
-      return '!bg-purple-500/12 !text-purple-600 dark:!text-purple-400'
-    case 'neutral':
-      return '!bg-[var(--sunk)] !text-[var(--muted)]'
+      return '!bg-[var(--success-soft)] !text-[var(--color-success)]'
     default:
-      return '!bg-[var(--clay-soft)] !text-[var(--color-clay)]'
+      return '!bg-[var(--sunk)] !text-[var(--muted)]'
   }
 }
 
 function normalizeStatus(status: string): string {
-  return status === 'pending' || status === 'uploading' || status === 'downloading' || status === 'preparing' || status === 'merging'
-    ? 'running'
-    : status
+  if (
+    status === 'pending' ||
+    status === 'uploading' ||
+    status === 'downloading' ||
+    status === 'preparing' ||
+    status === 'merging'
+  ) {
+    return 'running'
+  }
+  if (status === 'ready') return 'complete'
+  if (status === 'expired') return 'cancelled'
+  return status
 }
 
-/**
- * mergeRows folds the sources into one list.
- *
- * A transfer this browser is driving appears in both the live map and the
- * server's list, and the live one is authoritative: the server only learns of
- * progress at segment boundaries, so its number lags by up to a whole segment.
- *
- * For a transfer the server drives — a WebDAV write, a VPS-local upload, a
- * remote fetch, a staged download — there is no browser to ask, so the event
- * stream plays that role and its snapshot is laid over the fetched row.
- */
 function mergeRows(
   localUploads: Transfer[],
   localDownloads: LocalDownload[],
@@ -897,50 +1009,56 @@ function mergeRows(
   const rows = new Map<string, Row>()
 
   for (const row of remote) {
-    if (row.upload) {
+    const key = `${row.kind}:${row.id}`
+    const snapshot = live.get(key)
+
+    if (row.kind === 'upload') {
       const job = row.upload
-      const key = `upload:${row.id}`
-      const snapshot = live.get(key)
+      const status = row.status
+      const active = row.active ?? (status === 'running' || status === 'pending')
       rows.set(key, {
         id: row.id,
         kind: 'upload',
-        name: job.name,
-        status: job.status,
-        active: job.status === 'running' || job.status === 'pending',
-        total: Math.max(job.totalSize, snapshot?.total ?? 0),
-        done: Math.max(job.uploadedBytes, snapshot?.done ?? 0),
-        speed: liveSpeed(snapshot) || job.speed || 0,
-        avgSpeed: job.avgSpeed ?? 0,
-        createdAt: typeof job.createdAt === 'number' ? job.createdAt : Date.parse(String(job.createdAt)),
-        startedAt: job.startedAt,
-        finishedAt: job.finishedAt,
-        source: job.source ?? 'webui',
-        segmentCount: job.segmentCount,
-        error: job.error,
-        fileId: job.fileId,
+        name: row.name,
+        status,
+        active,
+        total: Math.max(row.totalSize ?? job?.totalSize ?? 0, snapshot?.total ?? 0),
+        done: Math.max(row.doneBytes ?? job?.uploadedBytes ?? 0, snapshot?.done ?? 0),
+        speed: liveSpeed(snapshot) || row.speed || job?.speed || 0,
+        avgSpeed: row.avgSpeed ?? job?.avgSpeed ?? 0,
+        createdAt:
+          typeof row.createdAt === 'number'
+            ? row.createdAt
+            : Date.parse(String(job?.createdAt ?? 0)),
+        startedAt: row.startedAt ?? job?.startedAt,
+        finishedAt: row.finishedAt ?? job?.finishedAt,
+        source: row.source ?? job?.source ?? 'webui',
+        segmentCount: row.segmentCount ?? job?.segmentCount ?? 0,
+        error: row.error ?? job?.error,
+        fileId: row.fileId ?? job?.fileId,
       })
-    } else if (row.download) {
+    } else {
       const job = row.download
-      const key = `download:${row.id}`
-      const snapshot = live.get(key)
+      const status = row.status
+      const active = row.active ?? (status === 'running' || status === 'pending')
       rows.set(key, {
         id: row.id,
         kind: 'download',
-        name: job.name,
-        status: job.status,
-        active: job.status === 'running' || job.status === 'pending',
-        total: Math.max(job.totalSize, snapshot?.total ?? 0),
-        done: Math.max(job.downloadedBytes, snapshot?.done ?? 0),
-        speed: liveSpeed(snapshot) || job.speed || 0,
-        avgSpeed: job.avgSpeed ?? 0,
-        createdAt: job.createdAt,
-        startedAt: job.startedAt,
-        finishedAt: job.finishedAt,
-        source: job.mode,
-        segmentCount: 0,
-        error: job.error,
-        fileId: job.fileId,
-        mode: job.mode,
+        name: row.name,
+        status,
+        active,
+        total: Math.max(row.totalSize ?? job?.totalSize ?? 0, snapshot?.total ?? 0),
+        done: Math.max(row.doneBytes ?? job?.downloadedBytes ?? 0, snapshot?.done ?? 0),
+        speed: liveSpeed(snapshot) || row.speed || job?.speed || 0,
+        avgSpeed: row.avgSpeed ?? job?.avgSpeed ?? 0,
+        createdAt: row.createdAt,
+        startedAt: row.startedAt ?? job?.startedAt,
+        finishedAt: row.finishedAt ?? job?.finishedAt,
+        source: row.source ?? job?.mode ?? 'direct',
+        segmentCount: row.segmentCount ?? job?.segmentCount ?? 0,
+        error: row.error ?? job?.error,
+        fileId: row.fileId ?? job?.fileId,
+        mode: row.mode ?? job?.mode,
       })
     }
   }
@@ -955,8 +1073,6 @@ function mergeRows(
       status: transfer.state === 'uploading' ? 'running' : transfer.state,
       active: transfer.state === 'uploading' || transfer.state === 'queued',
       total: transfer.size,
-      // The live counter can only move forward; a stale server snapshot must
-      // not drag it back.
       done: Math.max(transfer.uploaded, existing?.done ?? 0),
       speed: transfer.speed ?? existing?.speed ?? 0,
       avgSpeed: existing?.avgSpeed ?? 0,
@@ -964,7 +1080,7 @@ function mergeRows(
       startedAt: existing?.startedAt,
       finishedAt: existing?.finishedAt,
       source: existing?.source ?? 'webui',
-      segmentCount: transfer.segmentCount,
+      segmentCount: transfer.segmentCount || existing?.segmentCount || 0,
       error: transfer.error,
       localId: transfer.id,
     })
@@ -978,7 +1094,9 @@ function mergeRows(
       kind: 'download',
       name: download.name,
       status:
-        download.state === 'downloading' || download.state === 'preparing' || download.state === 'merging'
+        download.state === 'downloading' ||
+        download.state === 'preparing' ||
+        download.state === 'merging'
           ? 'running'
           : download.state,
       active: ['queued', 'preparing', 'downloading', 'merging'].includes(download.state),
@@ -993,7 +1111,7 @@ function mergeRows(
       startedAt: download.startedAt,
       finishedAt: download.finishedAt,
       source: download.mode,
-      segmentCount: 0,
+      segmentCount: existing?.segmentCount ?? 0,
       error: download.error,
       note: download.note,
       localId: download.id,
@@ -1003,7 +1121,6 @@ function mergeRows(
   }
 
   return [...rows.values()].sort((a, b) => {
-    // Anything moving goes to the top; the rest is newest-first history.
     if (a.active !== b.active) return a.active ? -1 : 1
     return b.createdAt - a.createdAt
   })
@@ -1026,8 +1143,6 @@ function dateRange(preset: DatePreset, from: string, to: string): { from?: numbe
       return { from: startOfDay(now - 29 * 86_400_000) }
     case 'custom': {
       const parsedFrom = from ? new Date(`${from}T00:00:00`).getTime() : undefined
-      // The end of the chosen day, not its start: picking the same date for
-      // both bounds must include that whole day.
       const parsedTo = to ? new Date(`${to}T23:59:59.999`).getTime() : undefined
       return { from: parsedFrom, to: parsedTo }
     }

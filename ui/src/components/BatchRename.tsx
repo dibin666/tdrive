@@ -221,7 +221,7 @@ export function BatchRename({
       width="max-w-4xl"
       footer={
         <>
-          <Button onClick={onClose}>取消</Button>
+          <Button variant="ghost" onClick={onClose}>取消</Button>
           <Button
             variant="primary"
             loading={busy}
@@ -397,8 +397,8 @@ export function BatchRename({
                     className={clsx(
                       'flex size-4 shrink-0 items-center justify-center rounded border',
                       off
-                        ? 'border-[var(--line-strong)]'
-                        : 'border-[var(--color-clay)] bg-[var(--color-clay)] text-white',
+                        ? 'border-[var(--outline)]'
+                        : 'border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]',
                     )}
                   >
                     {!off && <Check size={11} />}

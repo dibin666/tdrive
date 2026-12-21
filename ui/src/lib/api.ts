@@ -372,6 +372,7 @@ export interface DownloadJob {
   name: string
   totalSize: number
   downloadedBytes: number
+  segmentCount?: number
   mode: DownloadKind
   status: DownloadStatus
   error?: string
@@ -386,15 +387,51 @@ export interface DownloadJob {
   url?: string
 }
 
-/** One row of the merged transfer list. Exactly one side is populated. */
+/** Server-authoritative aggregate transfer metrics computed over the caller's
+ *  unfiltered transfer scope. */
+export interface TransferSummary {
+  activeCount: number
+  activeUploads: number
+  activeDownloads: number
+  uploadSpeed: number
+  downloadSpeed: number
+  completedToday: number
+  bytesToday: number
+  totalFinished: number
+  sources: string[]
+}
+
+/** One row of the merged transfer list with normalized flat fields plus
+ *  optional upload/download details. */
 export interface TransferRow {
   id: string
   kind: 'upload' | 'download'
   name: string
   status: string
+  active?: boolean
+  totalSize?: number
+  doneBytes?: number
+  speed?: number
+  avgSpeed?: number
+  source?: string
+  mode?: string
+  segmentCount?: number
+  fileId?: string
+  error?: string
+  url?: string
+  sourceUrl?: string
   createdAt: number
+  startedAt?: number
+  finishedAt?: number
   upload?: UploadJob
   download?: DownloadJob
+}
+
+export interface TransferListResponse {
+  transfers: TransferRow[]
+  total: number
+  summary?: TransferSummary
+  sources?: string[]
 }
 
 export interface TransferFilter {
@@ -716,8 +753,10 @@ export const api = {
     request<DownloadJob>(`/downloads/${id}/progress`, { method: 'POST', body: json(body) }),
   cancelDownload: (id: string) => request<void>(`/downloads/${id}`, { method: 'DELETE' }),
 
-  transfers: (filter: TransferFilter = {}) =>
-    request<{ transfers: TransferRow[]; total: number }>(
+  transfers: (filter: TransferFilter = {}) => {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    return request<TransferListResponse>(
       `/transfers${query({
         kind: filter.kind,
         status: filter.status,
@@ -727,8 +766,17 @@ export const api = {
         q: filter.q,
         limit: filter.limit,
         all: filter.all,
+        todayStart: today.getTime(),
       })}`,
-    ),
+    )
+  },
+  transferSummary: (all = false) => {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    return request<TransferSummary>(
+      `/transfers/summary${query({ all, todayStart: today.getTime() })}`,
+    )
+  },
   deleteTransfers: (body: {
     ids?: string[]
     kind?: 'upload' | 'download'
@@ -940,5 +988,5 @@ export function currentToken() {
 export function can(user: User | null, perm: Perm): boolean {
   if (!user) return false
   if (user.role === 'admin') return true
-  return user.perms.includes(perm)
+  return Array.isArray(user.perms) && user.perms.includes(perm)
 }

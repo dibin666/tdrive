@@ -5,8 +5,9 @@ import {
   PackageOpen,
   PanelsTopLeft,
   Plus,
-  Power,
   RefreshCw,
+  Search,
+  Settings2,
   Trash2,
 } from 'lucide-react'
 import {
@@ -18,7 +19,18 @@ import {
   type PluginUpdate,
 } from '../../lib/api'
 import { useApp } from '../../app/context'
-import { Button, Drawer, Field, IconButton, Input, Modal, Spinner, Switch, toast } from '../../components/primitives'
+import {
+  Button,
+  Drawer,
+  Field,
+  IconButton,
+  Input,
+  Modal,
+  Spinner,
+  Switch,
+  confirmDialog,
+  toast,
+} from '../../components/primitives'
 import { Section, StatusDot } from './shared'
 
 function errorMessage(error: unknown) {
@@ -137,7 +149,13 @@ export function PluginsPage({ onNavigate }: { onNavigate: (to: string) => void }
   }
 
   const uninstall = async (plugin: PluginStatus) => {
-    if (!window.confirm(`确定卸载插件 ${plugin.manifest.name}？`)) return
+    const ok = await confirmDialog({
+      title: `卸载插件「${plugin.manifest.name}」？`,
+      description: '插件进程将停止运行并从当前账号移除。',
+      confirmLabel: '确认卸载',
+      danger: true,
+    })
+    if (!ok) return
     try {
       await api.uninstallPlugin(plugin.id)
       setPlugins((current) => current.filter((item) => item.id !== plugin.id))
@@ -148,6 +166,7 @@ export function PluginsPage({ onNavigate }: { onNavigate: (to: string) => void }
       })
       if (configuring?.id === plugin.id) setConfiguring(null)
       void refreshPlugins()
+      toast(`已卸载 ${plugin.manifest.name}`, 'success')
     } catch (error) {
       toast(errorMessage(error), 'error')
     }
@@ -227,9 +246,9 @@ export function PluginsPage({ onNavigate }: { onNavigate: (to: string) => void }
         }
       >
         {availableUpdates > 0 && (
-          <div className="mb-3 flex items-center gap-2 rounded-[var(--radius-control)] bg-[var(--clay-soft)] px-3 py-2 text-xs text-[var(--color-clay)]">
-            <ArrowUpCircle size={14} className="shrink-0" />
-            {availableUpdates} 个插件有新版本可用，点击「更新」即可安装。
+          <div className="mb-3.5 flex items-center gap-2 rounded-xl bg-[var(--selected-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--primary)]">
+            <ArrowUpCircle size={15} className="shrink-0" />
+            {availableUpdates} 个插件有新版本可用，点击「更新」即可升级。
           </div>
         )}
 
@@ -347,7 +366,7 @@ function PluginRow({
           <span className="truncate text-sm font-medium">{plugin.manifest.name}</span>
           <span className="text-xs text-[var(--faint)]">v{plugin.manifest.version}</span>
           {update?.available && (
-            <span className="chip !border-transparent !bg-[var(--clay-soft)] !text-[var(--color-clay)]">
+            <span className="chip !border-transparent !bg-[var(--selected-soft)] !text-[var(--primary)]">
               新版本 v{update.latestVersion}
             </span>
           )}
@@ -359,26 +378,25 @@ function PluginRow({
         </div>
       </div>
       {update?.available && (
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant="primary"
+          icon={<ArrowUpCircle size={14} />}
           onClick={onUpdate}
-          className="btn btn-primary !px-2 !py-1.5 text-xs"
           title={`更新到 v${update.latestVersion}`}
         >
-          <ArrowUpCircle size={14} />
           更新
-        </button>
+        </Button>
       )}
       {hasUI && (
-        <button type="button" onClick={onOpen} className="btn btn-ghost !px-2 !py-1.5 text-xs">
-          <PanelsTopLeft size={14} />
+        <Button size="sm" variant="ghost" icon={<PanelsTopLeft size={14} />} onClick={onOpen}>
           打开
-        </button>
+        </Button>
       )}
       <Switch checked={plugin.enabled} onChange={onEnabled} label={plugin.enabled ? '启用' : '停用'} />
       <div className="flex gap-1">
         <IconButton label="配置" onClick={onConfigure}>
-          <Power size={15} />
+          <Settings2 size={15} />
         </IconButton>
         <IconButton label="卸载" onClick={onUninstall} className="text-[var(--color-danger)]">
           <Trash2 size={15} />
@@ -478,7 +496,7 @@ function InspectionModal({
               {manifest.capabilities.map((capability) => <span key={capability} className="chip">{capability}</span>)}
             </div>
           )}
-          <div className="rounded-[var(--radius-control)] bg-[var(--clay-soft)] px-3 py-2 text-xs text-[var(--color-clay)]">
+          <div className="rounded-xl bg-[var(--warn-soft)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--color-warn)]">
             {inspection.warning || '插件具备宿主完全访问权限，请确保来源可信。'}
           </div>
         </div>
@@ -534,7 +552,15 @@ function StoreDrawer({
   return (
     <Drawer open={open} onClose={onClose} title="插件商店" width="sm:max-w-lg">
       <div className="space-y-4">
-        <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索插件" autoFocus />
+        <label className="search-pill !h-10 w-full">
+          <Search size={15} className="shrink-0 text-[var(--muted)]" />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="搜索插件名称或描述"
+            autoFocus
+          />
+        </label>
         {fetching ? (
           <div className="flex justify-center py-8"><Spinner /></div>
         ) : items.length === 0 ? (

@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -15,8 +17,8 @@ import (
 // because their state machines have nothing in common, but a person watching
 // their transfers does not care which table a row came from — they care what
 // is moving, how fast, and what happened to the thing they started an hour
-// ago. So the filtering, the date range and the deletion all operate on the
-// merged view, and the merge happens here rather than in the browser.
+// ago. So the filtering, summary, date range and deletion all operate on the
+// merged view on the server.
 
 // uploadJobBody is the wire shape of an upload, aligned field-for-field with
 // downloadJobBody wherever the two mean the same thing.
@@ -38,15 +40,8 @@ type uploadJobBody struct {
 	UpdatedAt     int64  `json:"updatedAt"`
 	StartedAt     int64  `json:"startedAt,omitempty"`
 	FinishedAt    int64  `json:"finishedAt,omitempty"`
-	// AvgSpeed is bytes per second over the window the transfer was actually
-	// moving. It is computed here rather than in the browser because only the
-	// server knows when the job left the queue and started sending.
-	AvgSpeed float64 `json:"avgSpeed,omitempty"`
-	// Speed is the current rate of a transfer this process is driving. A
-	// browser upload reports its own and leaves this zero; a WebDAV write or a
-	// VPS-local upload has no browser to ask, which is why the server measures
-	// it.
-	Speed float64 `json:"speed,omitempty"`
+	AvgSpeed      float64 `json:"avgSpeed,omitempty"`
+	Speed         float64 `json:"speed,omitempty"`
 }
 
 func uploadBody(job database.UploadJob) uploadJobBody {
@@ -78,25 +73,53 @@ func uploadBody(job database.UploadJob) uploadJobBody {
 	return body
 }
 
-// transferRow is one entry of the merged list. Exactly one of Upload and
-// Download is set; the shared fields are lifted out so the client can sort and
-// group without unwrapping.
+// transferRow is one entry of the merged list. Normalized flat fields sit at
+// the top level so the UI can render uploads and downloads uniformly without
+// branching, while Upload and Download remain populated for full compatibility.
 type transferRow struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	Status    string `json:"status"`
-	CreatedAt int64  `json:"createdAt"`
+	ID           string  `json:"id"`
+	Kind         string  `json:"kind"`
+	Name         string  `json:"name"`
+	Status       string  `json:"status"`
+	Active       bool    `json:"active"`
+	TotalSize    int64   `json:"totalSize"`
+	DoneBytes    int64   `json:"doneBytes"`
+	Speed        float64 `json:"speed,omitempty"`
+	AvgSpeed     float64 `json:"avgSpeed,omitempty"`
+	Source       string  `json:"source,omitempty"`
+	Mode         string  `json:"mode,omitempty"`
+	SegmentCount int     `json:"segmentCount,omitempty"`
+	FileID       string  `json:"fileId,omitempty"`
+	Error        string  `json:"error,omitempty"`
+	URL          string  `json:"url,omitempty"`
+	SourceURL    string  `json:"sourceUrl,omitempty"`
+	CreatedAt    int64   `json:"createdAt"`
+	StartedAt    int64   `json:"startedAt,omitempty"`
+	FinishedAt   int64   `json:"finishedAt,omitempty"`
 
 	Upload   *uploadJobBody   `json:"upload,omitempty"`
 	Download *downloadJobBody `json:"download,omitempty"`
 }
 
+// transferSummaryBody carries server-authoritative aggregate transfer metrics
+// computed over the caller's unfiltered transfer scope.
+type transferSummaryBody struct {
+	ActiveCount     int      `json:"activeCount"`
+	ActiveUploads   int      `json:"activeUploads"`
+	ActiveDownloads int      `json:"activeDownloads"`
+	UploadSpeed     float64  `json:"uploadSpeed"`
+	DownloadSpeed   float64  `json:"downloadSpeed"`
+	CompletedToday  int      `json:"completedToday"`
+	BytesToday      int64    `json:"bytesToday"`
+	TotalFinished   int      `json:"totalFinished"`
+	Sources         []string `json:"sources"`
+}
+
 type transferListBody struct {
-	Transfers []transferRow `json:"transfers"`
-	// Sources and statuses actually present in the unfiltered history, so the
-	// filter bar can show only the chips that would match something.
-	Total int `json:"total"`
+	Transfers []transferRow       `json:"transfers"`
+	Total     int                 `json:"total"`
+	Summary   transferSummaryBody `json:"summary"`
+	Sources   []string            `json:"sources"`
 }
 
 // transferFilterFrom parses the query string into a database filter.
@@ -110,8 +133,6 @@ func (s *Server) transferFilterFrom(r *http.Request) database.TransferFilter {
 		Sources:  splitList(query.Get("source")),
 		Query:    query.Get("q"),
 	}
-	// Only an administrator can widen the view past their own transfers, and
-	// only by asking for it.
 	if user.Role == database.RoleAdmin && query.Get("all") == "1" {
 		filter.AllUsers = true
 	}
@@ -127,9 +148,68 @@ func (s *Server) transferFilterFrom(r *http.Request) database.TransferFilter {
 	return filter
 }
 
+func startOfTodayMS(r *http.Request) int64 {
+	if raw := r.URL.Query().Get("todayStart"); raw != "" {
+		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	now := time.Now()
+	y, m, d := now.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, now.Location()).UnixMilli()
+}
+
+func (s *Server) buildTransferSummary(ctx context.Context, userID string, allUsers bool, todayStart int64) (transferSummaryBody, error) {
+	stats, err := s.db.TransferSummary(ctx, userID, allUsers, todayStart)
+	if err != nil {
+		return transferSummaryBody{}, err
+	}
+	var upSpeed, downSpeed float64
+	for _, id := range stats.ActiveUploadIDs {
+		upSpeed += s.progress.speed(id)
+	}
+	for _, id := range stats.ActiveDownloadIDs {
+		downSpeed += s.downloadRates.speed(id)
+	}
+	sources := stats.Sources
+	if sources == nil {
+		sources = []string{}
+	}
+	return transferSummaryBody{
+		ActiveCount:     stats.ActiveUploads + stats.ActiveDownloads,
+		ActiveUploads:   stats.ActiveUploads,
+		ActiveDownloads: stats.ActiveDownloads,
+		UploadSpeed:     upSpeed,
+		DownloadSpeed:   downSpeed,
+		CompletedToday:  stats.CompletedToday,
+		BytesToday:      stats.BytesToday,
+		TotalFinished:   stats.TotalFinished,
+		Sources:         sources,
+	}, nil
+}
+
+// handleTransferSummary returns lightweight real-time transfer counts and rates
+// for the sidebar badge and header without pulling full transfer history.
+func (s *Server) handleTransferSummary(w http.ResponseWriter, r *http.Request) {
+	user := currentUser(r)
+	allUsers := user.Role == database.RoleAdmin && r.URL.Query().Get("all") == "1"
+	summary, err := s.buildTransferSummary(r.Context(), user.ID, allUsers, startOfTodayMS(r))
+	if err != nil {
+		s.fail(w, err, "transfer summary")
+		return
+	}
+	writeJSON(w, http.StatusOK, summary)
+}
+
 func (s *Server) handleListTransfers(w http.ResponseWriter, r *http.Request) {
 	filter := s.transferFilterFrom(r)
 	kind := r.URL.Query().Get("kind")
+
+	summary, err := s.buildTransferSummary(r.Context(), filter.UserID, filter.AllUsers, startOfTodayMS(r))
+	if err != nil {
+		s.fail(w, err, "list transfers")
+		return
+	}
 
 	rows := make([]transferRow, 0, 64)
 
@@ -140,14 +220,29 @@ func (s *Server) handleListTransfers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for i := range uploads {
-			// The live snapshot fills the gap between two segment completions,
-			// so a refresh does not briefly show progress going backwards.
 			s.progress.merge(&uploads[i])
 			body := uploadBody(uploads[i])
 			body.Speed = s.progress.speed(body.ID)
+			active := body.Status == string(database.JobPending) || body.Status == string(database.JobRunning)
 			rows = append(rows, transferRow{
-				ID: body.ID, Kind: body.Kind, Name: body.Name,
-				Status: body.Status, CreatedAt: body.CreatedAt, Upload: &body,
+				ID:           body.ID,
+				Kind:         body.Kind,
+				Name:         body.Name,
+				Status:       body.Status,
+				Active:       active,
+				TotalSize:    body.TotalSize,
+				DoneBytes:    body.UploadedBytes,
+				Speed:        body.Speed,
+				AvgSpeed:     body.AvgSpeed,
+				Source:       body.Source,
+				SegmentCount: body.SegmentCount,
+				FileID:       body.FileID,
+				Error:        body.Error,
+				SourceURL:    body.SourceURL,
+				CreatedAt:    body.CreatedAt,
+				StartedAt:    body.StartedAt,
+				FinishedAt:   body.FinishedAt,
+				Upload:       &body,
 			})
 		}
 	}
@@ -158,40 +253,71 @@ func (s *Server) handleListTransfers(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err, "list transfers")
 			return
 		}
+		fileIDs := make([]string, 0, len(downloads))
+		for _, job := range downloads {
+			if job.FileID != "" {
+				fileIDs = append(fileIDs, job.FileID)
+			}
+		}
+		segCounts, err := s.db.SegmentCountsForFiles(r.Context(), fileIDs)
+		if err != nil {
+			s.fail(w, err, "list transfers")
+			return
+		}
 		for _, job := range downloads {
 			body := s.downloadBody(job)
+			if seg := segCounts[job.FileID]; seg > 0 {
+				body.SegmentCount = seg
+			}
+			active := body.Status == string(database.DownloadPending) || body.Status == string(database.DownloadRunning)
 			rows = append(rows, transferRow{
-				ID: body.ID, Kind: body.Kind, Name: body.Name,
-				Status: body.Status, CreatedAt: body.CreatedAt, Download: &body,
+				ID:           body.ID,
+				Kind:         body.Kind,
+				Name:         body.Name,
+				Status:       body.Status,
+				Active:       active,
+				TotalSize:    body.TotalSize,
+				DoneBytes:    body.DownloadedBytes,
+				Speed:        body.Speed,
+				AvgSpeed:     body.AvgSpeed,
+				Source:       body.Mode,
+				Mode:         body.Mode,
+				SegmentCount: body.SegmentCount,
+				FileID:       body.FileID,
+				Error:        body.Error,
+				URL:          body.URL,
+				CreatedAt:    body.CreatedAt,
+				StartedAt:    body.StartedAt,
+				FinishedAt:   body.FinishedAt,
+				Download:     &body,
 			})
 		}
 	}
 
-	// Both tables come back newest-first; merging them needs one more sort.
+	// Active transfers rise to the top; finished history stays newest-first.
 	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].Active != rows[j].Active {
+			return rows[i].Active
+		}
 		return rows[i].CreatedAt > rows[j].CreatedAt
 	})
 
-	writeJSON(w, http.StatusOK, transferListBody{Transfers: rows, Total: len(rows)})
+	writeJSON(w, http.StatusOK, transferListBody{
+		Transfers: rows,
+		Total:     len(rows),
+		Summary:   summary,
+		Sources:   summary.Sources,
+	})
 }
 
 type deleteTransfersRequest struct {
-	// IDs names specific rows. With none given, everything matching the
-	// filter is removed, which is how "clear all finished" is expressed.
-	IDs  []string `json:"ids,omitempty"`
-	Kind string   `json:"kind,omitempty"`
-	// Statuses and Before narrow a bulk delete. Before is Unix milliseconds.
+	IDs      []string `json:"ids,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
 	Statuses []string `json:"statuses,omitempty"`
 	Before   int64    `json:"before,omitempty"`
-	// All lets an administrator clear history that belongs to other accounts.
-	All bool `json:"all,omitempty"`
+	All      bool     `json:"all,omitempty"`
 }
 
-// handleDeleteTransfers removes history rows.
-//
-// Only terminal rows can go: deleting a running job's record would orphan the
-// transfer still writing to it. Staged downloads take their cached bytes with
-// them, because a cache entry nothing points at is just leaked disk.
 func (s *Server) handleDeleteTransfers(w http.ResponseWriter, r *http.Request) {
 	var req deleteTransfersRequest
 	if r.ContentLength > 0 && !decodeJSON(w, r, &req) {
@@ -225,8 +351,6 @@ func (s *Server) handleDeleteTransfers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, job := range doomed {
-			// DeleteStaged unlinks the cached file first, so the row and the
-			// bytes disappear together.
 			if err := s.drive.DeleteStaged(r.Context(), job); err != nil {
 				s.fail(w, err, "delete transfers")
 				return
@@ -239,8 +363,6 @@ func (s *Server) handleDeleteTransfers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]int64{"removed": removed})
 }
 
-// handleDeleteTransfer removes one history row, which is the per-row delete
-// button in the transfer panel.
 func (s *Server) handleDeleteTransfer(w http.ResponseWriter, r *http.Request) {
 	kind := chi.URLParam(r, "kind")
 	id := chi.URLParam(r, "id")
@@ -268,10 +390,6 @@ func (s *Server) handleDeleteTransfer(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err, "delete transfer")
 			return
 		}
-		// downloadForUser lets anyone with access to the file read or join a
-		// staged job, which is what makes a shared staged copy work. Deleting
-		// the record is not part of that: it is someone else's history, and the
-		// bulk endpoint scopes it to the owner too.
 		if job.UserID != "" && job.UserID != user.ID && user.Role != database.RoleAdmin {
 			s.fail(w, fmt.Errorf("%w: download", database.ErrNotFound), "delete transfer")
 			return

@@ -154,20 +154,33 @@ func (d *DB) TouchLogin(ctx context.Context, id, ip string) error {
 	return Translate(err)
 }
 
+// UsageForOwner returns total bytes and file count owned by one account.
+func (d *DB) UsageForOwner(ctx context.Context, ownerID string) (Usage, error) {
+	if ownerID == "" {
+		return Usage{}, nil
+	}
+	var (
+		total sql.NullInt64
+		count int64
+	)
+	err := d.read.QueryRowContext(ctx,
+		`SELECT sum(size), count(*) FROM files WHERE owner_id = ? AND status <> 'broken'`, ownerID).
+		Scan(&total, &count)
+	if err != nil {
+		return Usage{}, Translate(err)
+	}
+	return Usage{Bytes: total.Int64, Files: count}, nil
+}
+
 // UsedBytesByOwner totals the storage an account is responsible for. Pending
 // uploads are included so that two large uploads started at once cannot both
 // pass a quota check that only one of them fits under.
 func (d *DB) UsedBytesByOwner(ctx context.Context, ownerID string) (int64, error) {
-	if ownerID == "" {
-		return 0, nil
-	}
-	var total sql.NullInt64
-	err := d.read.QueryRowContext(ctx,
-		`SELECT sum(size) FROM files WHERE owner_id = ? AND status <> 'broken'`, ownerID).Scan(&total)
+	usage, err := d.UsageForOwner(ctx, ownerID)
 	if err != nil {
-		return 0, Translate(err)
+		return 0, err
 	}
-	return total.Int64, nil
+	return usage.Bytes, nil
 }
 
 // UsageByOwner returns bytes and file counts for every account in one pass, so

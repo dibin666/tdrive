@@ -47,7 +47,6 @@ export interface FolderColumnProps {
   visibleColumnCount: number
   view: ViewMode
   onViewChange: (colPath: string, next: ViewMode) => void
-  /** User-configurable minimum tile size (px) for nine-grid thumbnail view. */
   thumbSize: number
   sortField: SortField
   sortOrder: SortOrder
@@ -76,14 +75,6 @@ export interface FolderColumnProps {
   reloadVersion: number
 }
 
-/**
- * One directory layer inside the Files workspace.
- *
- * Renders either a full-width directory view or one column in a multi-layer
- * nested cascade. Observes its own width with ResizeObserver so list columns
- * and nine-grid rows/columns adapt in real time as the preview splitter moves
- * or sibling layers hide and expand.
- */
 export function FolderColumn({
   path,
   depth,
@@ -166,13 +157,11 @@ export function FolderColumn({
     })
   }, [path, load])
 
-  // Track this column's own width so ListView adapts live when dragging the
-  // preview splitter or opening multiple nested layers.
   useEffect(() => {
     const el = scrollRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const update = (width: number) => {
-      const next: ListDensity = width >= 540 ? 'full' : width >= 340 ? 'medium' : 'compact'
+      const next: ListDensity = width >= 500 ? 'full' : width >= 320 ? 'medium' : 'compact'
       setListDensity((prev) => (prev === next ? prev : next))
     }
     update(el.clientWidth)
@@ -217,7 +206,6 @@ export function FolderColumn({
   const keyOf = useCallback((entry: Entry) => entry.path, [])
   const selection = useSelection(sortedEntries, keyOf)
 
-  // Publish selection snapshot when this column is active or its selection updates.
   useEffect(() => {
     if (isActive) onSelectionSnapshot(path, selection, sortedEntries)
   }, [isActive, path, selection, sortedEntries, onSelectionSnapshot])
@@ -255,8 +243,6 @@ export function FolderColumn({
     (entry: Entry, e: React.MouseEvent) => {
       onActivate(path)
       selection.click(entry.path, e)
-      // When the right preview pane is already open, a plain click on a file
-      // updates the preview immediately for effortless media browsing.
       if (!entry.isDir && previewOpen && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
         onPreviewFile(entry, path, sortedEntries)
       }
@@ -295,6 +281,7 @@ export function FolderColumn({
   }
 
   const layerName = path === '/' ? '全部文件' : path.slice(path.lastIndexOf('/') + 1)
+  const isParentColumn = visibleColumnCount > 1 && !isActive
 
   return (
     <section
@@ -309,32 +296,41 @@ export function FolderColumn({
       onDrop={handleDrop}
       className={clsx(
         'relative flex min-h-0 flex-1 flex-col border-r border-[var(--line)] last:border-r-0',
-        visibleColumnCount > 1 ? 'min-w-[180px]' : 'min-w-0',
+        visibleColumnCount > 1 ? 'min-w-[190px]' : 'min-w-0',
+        isParentColumn ? 'bg-[var(--shell)]/60 dark:bg-[var(--surface)]' : 'bg-[var(--surface)]',
       )}
     >
       {showHeader && (
         <div
           className={clsx(
-            'flex shrink-0 items-center gap-1 border-b border-[var(--line)] border-t-2 px-2 py-1.5 transition-colors',
-            isActive
-              ? 'border-t-[var(--color-clay)] bg-[var(--surface)]'
-              : 'border-t-transparent bg-[var(--bg)]/80',
+            'relative flex h-10 shrink-0 items-center gap-2 border-b border-[var(--line)] px-3 transition-colors',
+            isActive ? 'bg-[var(--surface)] text-[var(--ink)]' : 'text-[var(--muted)]',
           )}
         >
-          <span className="shrink-0 text-[var(--color-clay)]">
-            {path === '/' ? <Home size={13} /> : <FolderOpen size={13} />}
+          {isActive && (
+            <span className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-[var(--primary)]" />
+          )}
+          <span className={clsx('shrink-0', isActive ? 'text-[var(--primary)]' : 'text-[var(--muted)]')}>
+            {path === '/' ? <Home size={14} /> : <FolderOpen size={14} />}
           </span>
           <span
-            className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--ink)]"
+            className={clsx('min-w-0 flex-1 truncate text-xs', isActive && 'font-medium')}
             title={`${path}（第 ${depth + 1} 层 · ${sortedEntries.length} 项）`}
           >
             {layerName}
           </span>
-          <span className="hidden shrink-0 rounded-full bg-[var(--sunk)] px-1.5 py-0.5 text-[10px] tabular-nums text-[var(--faint)] xl:inline">
-            {sortedEntries.length}
+          <span
+            className={clsx(
+              'hidden shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums xl:inline',
+              isActive
+                ? 'bg-[var(--selected-soft)] text-[var(--primary)]'
+                : 'bg-[var(--sunk)] text-[var(--faint)]',
+            )}
+          >
+            {sortedEntries.length} 项
           </span>
           <div
-            className="flex shrink-0 items-center rounded-[6px] border border-[var(--line)] bg-[var(--bg)]/80 p-0.5"
+            className="flex shrink-0 items-center overflow-hidden rounded-full border border-[var(--line-strong)]"
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -346,9 +342,9 @@ export function FolderColumn({
               aria-label={`${layerName} 切换为列表视图`}
               title="此层切换为列表视图"
               className={clsx(
-                'rounded-[4px] p-1 transition-colors',
+                'cursor-pointer p-1 px-1.5 transition-colors',
                 view === 'list'
-                  ? 'bg-[var(--sunk)] text-[var(--ink)]'
+                  ? 'bg-[var(--nav-active)] text-[var(--on-nav-active)]'
                   : 'text-[var(--faint)] hover:text-[var(--ink)]',
               )}
             >
@@ -363,9 +359,9 @@ export function FolderColumn({
               aria-label={`${layerName} 切换为九宫格缩略图视图`}
               title="此层切换为九宫格缩略图视图"
               className={clsx(
-                'rounded-[4px] p-1 transition-colors',
+                'cursor-pointer border-l border-[var(--line-strong)] p-1 px-1.5 transition-colors',
                 view === 'grid'
-                  ? 'bg-[var(--sunk)] text-[var(--ink)]'
+                  ? 'bg-[var(--nav-active)] text-[var(--on-nav-active)]'
                   : 'text-[var(--faint)] hover:text-[var(--ink)]',
               )}
             >
@@ -382,10 +378,10 @@ export function FolderColumn({
             aria-label={`隐藏 ${layerName}`}
             title={canHide ? `隐藏「${layerName}」到左侧` : '至少保留一个可见层级'}
             className={clsx(
-              'inline-flex shrink-0 items-center gap-0.5 rounded-[var(--radius-control)] p-1 text-[11px] transition-colors',
+              'inline-flex size-6 shrink-0 items-center justify-center rounded-full transition-colors',
               canHide
-                ? 'cursor-pointer text-[var(--muted)] hover:bg-[var(--sunk)] hover:text-[var(--ink)]'
-                : 'cursor-not-allowed text-[var(--faint)] opacity-45',
+                ? 'cursor-pointer text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]'
+                : 'cursor-not-allowed text-[var(--faint)] opacity-40',
             )}
           >
             <PanelLeftClose size={13} />
@@ -405,8 +401,8 @@ export function FolderColumn({
       <div
         ref={scrollRef}
         className={clsx(
-          'relative min-h-0 flex-1 overflow-y-auto pb-24 sm:pb-6',
-          visibleColumnCount > 1 ? 'px-2.5' : 'px-3 sm:px-5',
+          'relative min-h-0 flex-1 overflow-y-auto pb-24 sm:pb-16',
+          view === 'grid' ? (visibleColumnCount > 1 ? 'px-3' : 'px-4 sm:px-5') : '',
         )}
         onPointerDown={onMarqueePointerDown}
         onContextMenu={(e) => {
@@ -424,19 +420,19 @@ export function FolderColumn({
           </div>
         ) : error ? (
           <EmptyState
-            icon={<AlertTriangle size={28} />}
+            icon={<AlertTriangle size={26} />}
             title="无法打开此目录"
             description={error}
             action={<Button onClick={() => void load(false)}>重试</Button>}
           />
         ) : !listing || sortedEntries.length === 0 ? (
           <EmptyState
-            icon={<Layers size={28} />}
+            icon={<Layers size={26} />}
             title="目录为空"
             description={
               visibleColumnCount > 1
                 ? '拖拽文件至此层或点击上传。'
-                : '拖拽文件至此处或点击上传。单文件超过 2 GB 将自动分卷并在列表中完整显示。'
+                : '拖拽文件至此处或点击上传，单文件超过 2 GB 将自动分卷存储。'
             }
             action={
               canWrite ? (
@@ -487,7 +483,7 @@ export function FolderColumn({
 
         {marquee.rect && marquee.active && (
           <div
-            className="pointer-events-none absolute z-10 rounded-sm border border-[var(--color-clay)] bg-[var(--color-clay)]/10"
+            className="pointer-events-none absolute z-10 rounded border border-[var(--primary)] bg-[var(--primary)]/12"
             style={{
               left: marquee.rect.left,
               top: marquee.rect.top,
@@ -499,12 +495,14 @@ export function FolderColumn({
       </div>
 
       {dragging && (
-        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-[var(--bg)]/80 p-3 backdrop-blur-[2px] fade-in">
-          <div className="flex h-full w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[var(--color-clay)] bg-[var(--clay-soft)]/20 p-4 text-center">
-            <div className="panel px-5 py-4 text-center shadow-lg">
-              <Upload size={24} className="mx-auto mb-2 text-[var(--color-clay)]" />
-              <p className="display text-sm font-medium">释放以上传至 {path}</p>
-              <p className="mt-1 text-[11px] text-[var(--muted)]">支持批量上传，单文件超 2 GB 自动分卷</p>
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-[var(--surface)]/85 p-3 backdrop-blur-[2px] fade-in">
+          <div className="flex h-full w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[var(--primary)] bg-[var(--selected-soft)]/50 p-4 text-center">
+            <div className="dialog-panel px-6 py-5 text-center">
+              <div className="mx-auto mb-2.5 flex size-11 items-center justify-center rounded-full bg-[var(--nav-active)] text-[var(--on-nav-active)]">
+                <Upload size={20} />
+              </div>
+              <p className="text-sm font-medium text-[var(--ink)]">释放以上传至 {path}</p>
+              <p className="mt-1 text-xs text-[var(--muted)]">支持批量上传，单文件超 2 GB 自动分卷</p>
             </div>
           </div>
         </div>
@@ -568,29 +566,29 @@ function ListView({
 
   const gridTemplate =
     density === 'full'
-      ? 'grid-cols-[1.75rem_1fr_6.5rem_8.5rem_2.25rem]'
+      ? 'grid-cols-[1.75rem_1fr_5.75rem_6.5rem_2.25rem]'
       : density === 'medium'
-        ? 'grid-cols-[1.75rem_1fr_5.5rem_2.25rem]'
+        ? 'grid-cols-[1.75rem_1fr_5.25rem_2.25rem]'
         : ''
 
   return (
-    <div className="pt-2">
+    <div>
       {density === 'compact' ? (
-        <div className="flex items-center gap-2 px-1.5 pb-1">
+        <div className="flex items-center gap-2 border-b border-[var(--line)] px-3 py-1.5">
           <Checkbox
             checked={allSelected}
             indeterminate={selection.size > 0 && !allSelected}
             onChange={(next) => (next ? selection.selectAll() : selection.clear())}
             label={allSelected ? '取消全选' : '全选'}
           />
-          <span className="text-[11px] text-[var(--faint)]">
+          <span className="text-xs text-[var(--faint)]">
             {selection.size > 0 ? `已选 ${selection.size} / ${entries.length} 项` : `${entries.length} 项`}
           </span>
         </div>
       ) : (
         <div
           className={clsx(
-            'grid select-none items-center gap-2.5 px-2.5 pb-1.5 text-[11px] font-medium tracking-wide text-[var(--faint)]',
+            'sticky top-0 z-10 grid h-9 select-none items-center gap-2.5 border-b border-[var(--line)] bg-[var(--surface)] px-3.5 text-xs font-medium text-[var(--faint)]',
             gridTemplate,
           )}
         >
@@ -609,7 +607,7 @@ function ListView({
         </div>
       )}
 
-      <div className="space-y-0.5">
+      <div>
         {entries.map((entry) => (
           <FileRow
             key={entry.path}
@@ -649,20 +647,23 @@ function SortHeader({
   onSort: (field: SortField) => void
   align?: 'end'
 }) {
+  const active = sortField === field
   return (
     <button
+      type="button"
       onClick={() => onSort(field)}
       className={clsx(
         'flex cursor-pointer items-center gap-1 transition-colors hover:text-[var(--ink)]',
         align === 'end' ? 'justify-end text-right' : 'text-left',
+        active && 'text-[var(--ink)]',
       )}
     >
       <span>{label}</span>
-      {sortField === field &&
+      {active &&
         (sortOrder === 'asc' ? (
-          <ArrowUp size={12} className="text-[var(--color-clay)]" />
+          <ArrowUp size={13} className="text-[var(--primary)]" />
         ) : (
-          <ArrowDown size={12} className="text-[var(--color-clay)]" />
+          <ArrowDown size={13} className="text-[var(--primary)]" />
         ))}
     </button>
   )
@@ -739,12 +740,13 @@ function FileRow({
   }
 
   return (
-    <div className="group/row relative overflow-hidden rounded-[var(--radius-control)]">
+    <div className="group/row relative overflow-hidden border-b border-[var(--line)]/65 last:border-b-0">
       {actions > 0 && swipe.offset !== 0 && (
         <div className="absolute inset-y-0 right-0 flex items-stretch sm:hidden">
           {!entry.isDir && canDownload && (
             <button
-              className="flex w-14 items-center justify-center bg-[var(--sunk)] text-[var(--muted)]"
+              type="button"
+              className="flex w-14 items-center justify-center bg-[var(--sunk-high)] text-[var(--ink)]"
               onClick={() => runAction(() => onDownload(entry))}
               aria-label="下载"
             >
@@ -753,6 +755,7 @@ function FileRow({
           )}
           {canDelete && (
             <button
+              type="button"
               className="flex w-14 items-center justify-center bg-[var(--color-danger)] text-white"
               onClick={() => runAction(() => onDelete(entry))}
               aria-label="删除"
@@ -769,14 +772,19 @@ function FileRow({
         tabIndex={0}
         style={{
           transform: swipe.offset ? `translateX(${swipe.offset}px)` : undefined,
-          transition: swipe.offset === 0 ? 'transform 180ms var(--ease-out-soft)' : undefined,
+          transition: swipe.offset === 0 ? 'transform 180ms var(--ease-standard)' : undefined,
         }}
         className={clsx(
-          'row relative cursor-pointer bg-[var(--bg)] !px-2.5 !py-2',
-          density === 'compact' ? 'flex items-center gap-2' : clsx('grid items-center gap-2.5', gridTemplate),
-          isOpenedChild && !selected && '!bg-[var(--clay-soft)]/70 font-medium',
-          isPreviewing && !selected && 'ring-1 ring-inset ring-[var(--color-clay)]/50 bg-[var(--clay-soft)]/35',
-          isCursor && !selected && !isPreviewing && 'ring-1 ring-inset ring-[var(--line-strong)]',
+          'relative min-h-[44px] cursor-pointer px-3.5 py-2 transition-colors select-none outline-none',
+          density === 'compact' ? 'flex items-center gap-2.5' : clsx('grid items-center gap-2.5', gridTemplate),
+          selected
+            ? 'bg-[var(--selected)]'
+            : isOpenedChild
+              ? 'bg-[var(--selected-soft)] font-medium text-[var(--primary)]'
+              : isPreviewing
+                ? 'bg-[var(--selected)]'
+                : 'hover:bg-[var(--sunk)]',
+          isCursor && !selected && !isPreviewing && 'ring-1 ring-inset ring-[var(--primary)]/45',
         )}
         onClick={(e) => {
           if (swipe.open) {
@@ -810,18 +818,24 @@ function FileRow({
           )}
         />
 
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <EntryIcon name={entry.name} mime={entry.mime} isDir={entry.isDir} />
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <EntryIcon name={entry.name} mime={entry.mime} isDir={entry.isDir} active={isOpenedChild} />
           <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate text-sm" title={entry.name}>
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className={clsx(
+                  'truncate text-[13.5px]',
+                  (entry.isDir || isPreviewing) && 'font-medium',
+                )}
+                title={entry.name}
+              >
                 {entry.name}
               </span>
               <SegmentBadge entry={entry} />
               <BrokenBadge entry={entry} />
             </div>
             {density === 'compact' && (
-              <span className="mt-0.5 block truncate text-[11px] text-[var(--faint)]">
+              <span className="mt-0.5 block truncate text-[11.5px] tabular-nums text-[var(--faint)]">
                 {entry.isDir ? `目录 · ${formatBytes(entry.size)}` : formatBytes(entry.size)}
               </span>
             )}
@@ -830,7 +844,10 @@ function FileRow({
 
         {density !== 'compact' && (
           <span
-            className="text-right text-xs tabular-nums text-[var(--muted)]"
+            className={clsx(
+              'text-right text-xs tabular-nums',
+              selected || isPreviewing ? 'text-[var(--ink)]' : 'text-[var(--muted)]',
+            )}
             title={entry.isDir ? '目录内文件总大小' : undefined}
           >
             {formatBytes(entry.size)}
@@ -838,7 +855,14 @@ function FileRow({
         )}
 
         {density === 'full' && (
-          <span className="truncate text-xs text-[var(--muted)]">{formatDate(entry.modifiedAt)}</span>
+          <span
+            className={clsx(
+              'truncate text-xs tabular-nums',
+              selected || isPreviewing ? 'text-[var(--ink)]' : 'text-[var(--muted)]',
+            )}
+          >
+            {formatDate(entry.modifiedAt)}
+          </span>
         )}
 
         <div className="flex shrink-0 items-center justify-end">
@@ -853,8 +877,8 @@ function FileRow({
               }}
               onDoubleClick={(e) => e.stopPropagation()}
               className={clsx(
-                'rounded p-1 transition-colors hover:bg-[var(--sunk)]',
-                isOpenedChild ? 'text-[var(--color-clay)]' : 'text-[var(--faint)] hover:text-[var(--ink)]',
+                'flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-[var(--hover)]',
+                isOpenedChild ? 'text-[var(--primary)]' : 'text-[var(--faint)] hover:text-[var(--ink)]',
               )}
             >
               <ChevronRight size={15} />
@@ -868,13 +892,13 @@ function FileRow({
               }}
               onDoubleClick={(e) => e.stopPropagation()}
               className={clsx(
-                '!p-1.5 transition-opacity',
+                '!size-7 transition-opacity',
                 isPreviewing
-                  ? '!text-[var(--color-clay)] opacity-100'
+                  ? '!text-[var(--primary)] opacity-100'
                   : 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100',
               )}
             >
-              {isPreviewing ? <Eye size={14} /> : <Info size={14} />}
+              {isPreviewing ? <Eye size={15} /> : <Info size={15} />}
             </IconButton>
           )}
         </div>
@@ -904,14 +928,11 @@ function GridView({
   onPreview: (entry: Entry) => void
   onContextMenu: (entry: Entry, position: { x: number; y: number }) => void
 }) {
-  // Using CSS Grid auto-fill with the user's chosen tile size means columns
-  // and rows reflow smoothly at native frame rate as either the preview
-  // splitter or the thumbnail size slider moves.
-  const clamped = Math.max(76, Math.min(300, Math.round(thumbSize)))
+  const clamped = Math.max(92, Math.min(300, Math.round(thumbSize)))
 
   return (
     <div
-      className={clsx('grid pt-3', clamped <= 104 ? 'gap-1.5' : 'gap-2.5')}
+      className={clsx('grid pt-4', clamped <= 116 ? 'gap-2' : 'gap-3.5')}
       style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${clamped}px, 100%), 1fr))` }}
     >
       {entries.map((entry) => (
@@ -961,8 +982,8 @@ function GridTile({
   const kind = useMemo(() => (entry.isDir ? null : kindOf(entry.name, entry.mime)), [entry])
   const isImage = kind === 'image' && Boolean(entry.thumbUrl)
   const thumb = useThumbLoader(entry.id, entry.thumbUrl, isImage)
-  const dense = thumbSize <= 104
-  const iconSize = dense ? 22 : thumbSize >= 190 ? 38 : 30
+  const dense = thumbSize <= 116
+  const iconSize = dense ? 26 : thumbSize >= 200 ? 42 : 34
 
   const extLabel = useMemo(() => {
     if (entry.isDir) return ''
@@ -1004,21 +1025,50 @@ function GridTile({
       onPointerUp={longPress.onPointerUp}
       onPointerCancel={longPress.onPointerCancel}
       className={clsx(
-        'surface group/tile relative flex cursor-pointer flex-col overflow-hidden text-left transition-colors hover:border-[var(--line-strong)]',
-        selected && '!border-[var(--color-clay)] !bg-[var(--clay-soft)]',
-        !selected && isOpenedChild && '!border-[var(--color-clay)]/70 !bg-[var(--clay-soft)]/55',
-        !selected && isPreviewing && '!border-[var(--color-clay)] ring-1 ring-[var(--color-clay)]/30',
+        'group/tile relative flex min-w-0 cursor-pointer flex-col gap-2 rounded-[14px] border p-2.5 text-left transition-colors select-none outline-none',
+        selected
+          ? 'border-[var(--primary)] bg-[var(--selected)]'
+          : isOpenedChild || isPreviewing
+            ? 'border-[var(--primary)]/60 bg-[var(--selected-soft)]'
+            : 'border-transparent bg-[var(--sunk)] hover:bg-[var(--sunk-high)]',
       )}
     >
-      {/* Thumbnail / Visual Preview Stage */}
+      {/* Google Drive Card Top Header: File Icon + Name + Checkbox */}
+      <div className="flex min-w-0 items-center gap-2">
+        <EntryIcon name={entry.name} mime={entry.mime} isDir={entry.isDir} size={17} active={isOpenedChild} />
+        <span
+          className={clsx(
+            'min-w-0 flex-1 truncate font-medium text-[var(--ink)]',
+            dense ? 'text-[11.5px]' : 'text-[13px]',
+          )}
+          title={entry.name}
+        >
+          {entry.name}
+        </span>
+        <div
+          className={clsx(
+            'shrink-0 transition-opacity sm:opacity-0 sm:group-hover/tile:opacity-100 sm:group-focus-within/tile:opacity-100',
+            selected && 'sm:!opacity-100',
+          )}
+        >
+          <Checkbox
+            checked={selected}
+            onChange={() => selection.toggle(entry.path)}
+            label={selected ? `取消选择 ${entry.name}` : `选择 ${entry.name}`}
+            className="!size-5"
+          />
+        </div>
+      </div>
+
+      {/* Rounded Inner Thumbnail Preview Stage */}
       <div
         ref={thumb.hostRef}
-        className="relative flex aspect-square w-full items-center justify-center overflow-hidden bg-[var(--sunk)]"
+        className="relative flex aspect-[16/11] w-full items-center justify-center overflow-hidden rounded-[10px] bg-[var(--surface)] dark:bg-[#242629]"
       >
         {isImage && !thumb.failed ? (
           <>
             {!thumb.loaded && (
-              <div className="absolute inset-0 flex items-center justify-center bg-[var(--sunk)] animate-pulse">
+              <div className="absolute inset-0 flex items-center justify-center bg-[var(--sunk-high)] animate-pulse">
                 <EntryIcon name={entry.name} mime={entry.mime} isDir={false} size={24} />
               </div>
             )}
@@ -1039,111 +1089,65 @@ function GridTile({
             )}
           </>
         ) : kind === 'video' ? (
-          <div className="relative flex h-full w-full items-center justify-center bg-gradient-to-br from-neutral-800 to-neutral-950 text-white/90">
-            <div className="flex size-10 items-center justify-center rounded-full bg-white/15 backdrop-blur-sm transition-transform group-hover/tile:scale-110">
-              <Play size={18} className="translate-x-0.5" fill="currentColor" />
+          <div className="relative flex h-full w-full items-center justify-center bg-gradient-to-br from-[#1b2838] to-[#0e141c] text-white">
+            <div className="flex size-10 items-center justify-center rounded-full border border-white/20 bg-black/60 transition-transform group-hover/tile:scale-105">
+              <Play size={16} className="translate-x-0.5" fill="currentColor" />
             </div>
             {extLabel && (
-              <span className="absolute bottom-1.5 right-1.5 rounded bg-black/65 px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[10px] font-medium text-white/90">
+              <span className="absolute bottom-2 right-2 rounded-md bg-black/75 px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[10px] font-medium text-white/90">
                 {extLabel}
               </span>
             )}
           </div>
         ) : (
           <div className="relative flex h-full w-full items-center justify-center">
-            <EntryIcon name={entry.name} mime={entry.mime} isDir={entry.isDir} size={iconSize} />
+            <EntryIcon name={entry.name} mime={entry.mime} isDir={entry.isDir} size={iconSize} active={isOpenedChild} />
             {extLabel && !dense && (
-              <span className="absolute bottom-1.5 right-1.5 rounded bg-[var(--surface)]/85 px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[10px] text-[var(--muted)] border border-[var(--line)]">
+              <span className="absolute bottom-2 right-2 rounded-md bg-[var(--sunk-high)] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[10px] font-medium text-[var(--muted)]">
                 {extLabel}
               </span>
             )}
           </div>
         )}
 
-        {/* Active preview badge */}
-        {isPreviewing && (
+        {(isPreviewing || isOpenedChild) && (
           <span
-            title="正在右侧预览"
-            className="absolute left-1.5 top-1.5 z-10 inline-flex items-center gap-1 rounded-full bg-[var(--color-clay)] px-1.5 py-0.5 text-[10px] font-medium text-white shadow-sm"
+            title={isPreviewing ? '正在右侧预览' : '已在右侧展开'}
+            className="absolute left-2 top-2 z-10 inline-flex items-center rounded-full bg-[var(--primary)] p-1 text-[var(--on-primary)] shadow-sm"
           >
-            <Eye size={10} />
+            {isPreviewing ? <Eye size={11} /> : <ChevronRight size={11} />}
           </span>
         )}
 
-        {/* Active opened child folder badge */}
-        {isOpenedChild && (
-          <span
-            title="已在右侧展开"
-            className="absolute left-1.5 top-1.5 z-10 inline-flex items-center gap-0.5 rounded-full bg-[var(--color-clay)] px-1.5 py-0.5 text-[10px] font-medium text-white shadow-sm"
-          >
-            <ChevronRight size={10} />
-          </span>
-        )}
-
-        {/* Selection checkbox with legible backdrop over thumbnails */}
-        <div
-          className={clsx(
-            'absolute right-1 top-1 z-10 rounded-md bg-[var(--surface)]/85 backdrop-blur-sm transition-opacity sm:opacity-0 sm:group-hover/tile:opacity-100 sm:group-focus-within/tile:opacity-100',
-            selected && 'sm:!opacity-100',
-          )}
+        {/* Quick hover preview/open button */}
+        <button
+          type="button"
+          aria-label={entry.isDir ? `在右侧打开 ${entry.name}` : `预览 ${entry.name}`}
+          title={entry.isDir ? '在右侧打开' : '在右侧预览'}
+          onClick={(e) => {
+            e.stopPropagation()
+            if (entry.isDir) onOpen(entry)
+            else onPreview(entry)
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+          className="absolute bottom-2 left-2 z-10 flex size-7 cursor-pointer items-center justify-center rounded-full bg-[var(--surface-elevated)]/92 text-[var(--ink)] opacity-0 shadow-sm backdrop-blur transition-all hover:bg-[var(--primary)] hover:text-[var(--on-primary)] group-hover/tile:opacity-100"
         >
-          <Checkbox
-            checked={selected}
-            onChange={() => selection.toggle(entry.path)}
-            label={selected ? `取消选择 ${entry.name}` : `选择 ${entry.name}`}
-          />
-        </div>
-
-        {/* Quick hover action in bottom-left: preview file or open folder */}
-        {entry.isDir ? (
-          <button
-            type="button"
-            aria-label={`在右侧打开 ${entry.name}`}
-            title="在右侧打开"
-            onClick={(e) => {
-              e.stopPropagation()
-              onOpen(entry)
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-            className="absolute bottom-1.5 left-1.5 z-10 flex size-6 items-center justify-center rounded-full bg-[var(--surface)]/90 text-[var(--ink)] opacity-0 shadow-sm backdrop-blur transition-opacity hover:bg-[var(--color-clay)] hover:text-white group-hover/tile:opacity-100"
-          >
-            <ChevronRight size={13} />
-          </button>
-        ) : (
-          <button
-            type="button"
-            aria-label={`预览 ${entry.name}`}
-            title="在右侧预览"
-            onClick={(e) => {
-              e.stopPropagation()
-              onPreview(entry)
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-            className="absolute bottom-1.5 left-1.5 z-10 flex size-6 items-center justify-center rounded-full bg-[var(--surface)]/90 text-[var(--ink)] opacity-0 shadow-sm backdrop-blur transition-opacity hover:bg-[var(--color-clay)] hover:text-white group-hover/tile:opacity-100"
-          >
-            <Eye size={12} />
-          </button>
-        )}
+          {entry.isDir ? <ChevronRight size={14} /> : <Eye size={13} />}
+        </button>
       </div>
 
-      {/* Caption */}
-      <div className={clsx('flex flex-col gap-0.5', dense ? 'px-1.5 py-1' : 'px-2.5 py-2')}>
-        <span
-          className={clsx(
-            'truncate font-medium leading-snug text-[var(--ink)]',
-            dense ? 'text-[11px]' : 'text-xs',
-          )}
-          title={entry.name}
-        >
-          {entry.name}
+      {/* Bottom Metadata Row */}
+      <div className="flex items-center justify-between gap-1.5 text-[11.5px] tabular-nums text-[var(--faint)]">
+        <span className="truncate">
+          {entry.isDir ? (dense ? formatBytes(entry.size) : `目录 · ${formatBytes(entry.size)}`) : formatBytes(entry.size)}
         </span>
-        <span className={clsx('flex items-center gap-1 text-[var(--faint)]', dense ? 'text-[10px]' : 'text-[11px]')}>
-          <span className="truncate">
-            {entry.isDir ? (dense ? formatBytes(entry.size) : `目录 · ${formatBytes(entry.size)}`) : formatBytes(entry.size)}
-          </span>
+        <div className="flex shrink-0 items-center gap-1">
           <SegmentBadge entry={entry} />
           <BrokenBadge entry={entry} />
-        </span>
+          {(!entry.segmentCount || entry.segmentCount < 2) && entry.status !== 'broken' && !dense && (
+            <span>{formatDate(entry.modifiedAt)}</span>
+          )}
+        </div>
       </div>
     </div>
   )
@@ -1152,9 +1156,12 @@ function GridTile({
 function SegmentBadge({ entry }: { entry: Entry }) {
   if (entry.isDir || !entry.segmentCount || entry.segmentCount < 2) return null
   return (
-    <span className="chip shrink-0" title={`共 ${entry.segmentCount} 个存储分卷，下载时自动拼接`}>
+    <span
+      className="chip shrink-0 !bg-[var(--selected-soft)] !text-[var(--primary)]"
+      title={`共 ${entry.segmentCount} 个存储分卷，下载时自动拼接`}
+    >
       <Layers size={10} />
-      {entry.segmentCount}
+      {entry.segmentCount} 卷
     </span>
   )
 }
@@ -1163,7 +1170,7 @@ function BrokenBadge({ entry }: { entry: Entry }) {
   if (entry.status !== 'broken') return null
   return (
     <span
-      className="chip shrink-0 !border-[var(--color-danger)]/40 !text-[var(--color-danger)]"
+      className="chip shrink-0 !bg-[var(--danger-soft)] !text-[var(--color-danger)]"
       title="部分存储分卷在 Telegram 中丢失，该文件无法完整读取"
     >
       <AlertTriangle size={10} />

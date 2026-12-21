@@ -28,9 +28,10 @@ import {
   Select,
   Spinner,
   Switch,
+  confirmDialog,
   toast,
 } from '../../components/primitives'
-import { ContextMenu, useContextMenu, type MenuItem } from '../../components/ContextMenu'
+import { openAnchorMenu, openContextMenu, type MenuItem } from '../../components/ContextMenu'
 import { Section } from './shared'
 
 /**
@@ -73,7 +74,6 @@ export function UsersPage({ currentUserId }: { currentUserId: string }) {
   const [statusFilter, setStatusFilter] = useState<'all' | 'enabled' | 'disabled'>('all')
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<User | null>(null)
-  const { menu, openMenu, closeMenu } = useContextMenu()
 
   const load = useCallback(() => {
     void api.users().then(setUsers).catch(() => {})
@@ -110,7 +110,13 @@ export function UsersPage({ currentUserId }: { currentUserId: string }) {
   }
 
   const remove = async (user: User) => {
-    if (!confirm(`确定删除账号 ${user.username}？该账号上传的文件将保留，但归属标记将清除。`)) return
+    const ok = await confirmDialog({
+      title: `删除账号 ${user.username}？`,
+      description: '该账号上传的文件将保留，但其归属标记会被清除。',
+      confirmLabel: '删除账号',
+      danger: true,
+    })
+    if (!ok) return
     try {
       await api.deleteUser(user.id)
       toast(`已删除 ${user.username}`, 'success')
@@ -121,7 +127,13 @@ export function UsersPage({ currentUserId }: { currentUserId: string }) {
   }
 
   const revokeAll = async (user: User) => {
-    if (!confirm(`确定注销 ${user.username} 的所有登录会话？`)) return
+    const ok = await confirmDialog({
+      title: `注销 ${user.username} 的全部会话？`,
+      description: '该账号当前所有已登录设备都需要重新输入密码登录。',
+      confirmLabel: '注销全部',
+      danger: true,
+    })
+    if (!ok) return
     try {
       await api.revokeUserSessions(user.id)
       toast('已注销该账号的全部会话', 'success')
@@ -180,21 +192,20 @@ export function UsersPage({ currentUserId }: { currentUserId: string }) {
         title="账号列表"
         description="所有账号共享网盘存储。可通过权限与限定目录隔离各自的访问范围。"
         actions={
-          <Button icon={<UserPlus size={15} />} onClick={() => setCreating(true)}>
+          <Button variant="primary" icon={<UserPlus size={15} />} onClick={() => setCreating(true)}>
             添加账号
           </Button>
         }
       >
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <div className="relative min-w-40 flex-1 sm:max-w-64 sm:flex-none">
-            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--faint)]" />
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <label className="search-pill !h-9 min-w-44 flex-1 sm:max-w-64 sm:flex-none">
+            <Search size={14} className="shrink-0 text-[var(--muted)]" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="搜索用户名或备注"
-              className="input !py-1.5 !pl-7 text-xs"
             />
-          </div>
+          </label>
           <Segmented
             value={roleFilter}
             onChange={setRoleFilter}
@@ -227,14 +238,15 @@ export function UsersPage({ currentUserId }: { currentUserId: string }) {
                 user={user}
                 isSelf={user.id === currentUserId}
                 onEdit={() => setEditing(user)}
-                onMenu={(position) => openMenu(position, rowMenu(user), user.username)}
+                onContextMenu={(position) => openContextMenu(position, rowMenu(user), user.username)}
+                onAnchorMenu={(anchor) =>
+                  openAnchorMenu(anchor, rowMenu(user), { title: user.username, align: 'right' })
+                }
               />
             ))}
           </div>
         )}
       </Section>
-
-      <ContextMenu state={menu} onClose={closeMenu} />
 
       <NewUserModal
         open={creating}
@@ -257,35 +269,39 @@ function UserRow({
   user,
   isSelf,
   onEdit,
-  onMenu,
+  onContextMenu,
+  onAnchorMenu,
 }: {
   user: User
   isSelf: boolean
   onEdit: () => void
-  onMenu: (position: { x: number; y: number }) => void
+  onContextMenu: (position: { x: number; y: number }) => void
+  onAnchorMenu: (anchor: HTMLElement) => void
 }) {
   const quotaSet = user.quotaBytes > 0
 
   return (
     <div
-      className="group flex items-center gap-3 py-2.5"
+      className="group flex items-center gap-3 py-3"
       onContextMenu={(e) => {
         e.preventDefault()
-        onMenu({ x: e.clientX, y: e.clientY })
+        onContextMenu({ x: e.clientX, y: e.clientY })
       }}
     >
       <span
         className={clsx(
-          'flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-medium',
-          user.enabled ? 'bg-[var(--clay-soft)] text-[var(--color-clay)]' : 'bg-[var(--sunk)] text-[var(--faint)]',
+          'flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-medium',
+          user.enabled
+            ? 'bg-[var(--nav-active)] text-[var(--nav-active-ink)]'
+            : 'bg-[var(--sunk)] text-[var(--faint)]',
         )}
       >
         {user.username.slice(0, 1).toUpperCase()}
       </span>
 
-      <button onClick={onEdit} className="min-w-0 flex-1 text-left">
+      <button type="button" onClick={onEdit} className="min-w-0 flex-1 text-left">
         <span className="flex flex-wrap items-center gap-1.5">
-          <span className={clsx('truncate text-sm', !user.enabled && 'text-[var(--faint)] line-through')}>
+          <span className={clsx('truncate text-sm font-medium', !user.enabled && 'text-[var(--faint)] line-through')}>
             {user.username}
           </span>
           {user.role === 'admin' && <span className="chip">管理员</span>}
@@ -329,8 +345,8 @@ function UserRow({
 
       <IconButton
         label="更多操作"
-        className="opacity-0 group-hover:opacity-100"
-        onClick={(e) => onMenu({ x: e.currentTarget.getBoundingClientRect().left, y: e.currentTarget.getBoundingClientRect().bottom })}
+        className="sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
+        onClick={(e) => onAnchorMenu(e.currentTarget)}
       >
         <MoreHorizontal size={16} />
       </IconButton>
@@ -366,10 +382,11 @@ function PermissionGrid({
             <h4 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-[var(--faint)]">
               {group}
             </h4>
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               {perms.map((perm) => (
                 <Switch
                   key={perm}
+                  align="between"
                   checked={value.has(perm)}
                   disabled={disabled}
                   onChange={() => toggle(perm)}
@@ -489,6 +506,7 @@ function UserDrawer({
           ) : (
             <>
               <Switch
+                align="between"
                 checked={inherit}
                 onChange={setInherit}
                 label="继承角色默认权限"
@@ -753,6 +771,7 @@ function NewUserModal({
         {role === 'user' && (
           <div className="border-t border-[var(--line)] pt-4">
             <Switch
+              align="between"
               checked={customPerms}
               onChange={setCustomPerms}
               label="自定义权限"
@@ -822,7 +841,7 @@ export function SessionList({
             <p className="flex items-center gap-2 truncate">
               {describeAgent(session.userAgent)}
               {session.current && (
-                <span className="chip !border-transparent !bg-[var(--clay-soft)] !text-[var(--color-clay)]">
+                <span className="chip !border-transparent !bg-[var(--selected-soft)] !text-[var(--primary)]">
                   <Check size={9} />
                   当前设备
                 </span>

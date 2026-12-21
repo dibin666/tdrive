@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"sort"
 	"strings"
 )
 
@@ -22,8 +23,7 @@ type TransferFilter struct {
 	AllUsers bool
 	// Statuses is an OR-set; empty means any status.
 	Statuses []string
-	// Sources is an OR-set over the upload source column. It has no effect on
-	// downloads, which have modes rather than sources.
+	// Sources is an OR-set over upload source and download mode.
 	Sources []string
 	// From and To bound created_at in Unix milliseconds. This is the date
 	// filter the transfer page exposes.
@@ -31,6 +31,20 @@ type TransferFilter struct {
 	// Query matches the transfer name.
 	Query string
 	Limit int
+}
+
+// TransferSummaryStats aggregates unfiltered transfer metrics for one user
+// scope so summary badges and speed bars remain accurate regardless of active
+// list filters.
+type TransferSummaryStats struct {
+	ActiveUploadIDs   []string
+	ActiveDownloadIDs []string
+	ActiveUploads     int
+	ActiveDownloads   int
+	CompletedToday    int
+	BytesToday        int64
+	TotalFinished     int
+	Sources           []string
 }
 
 func (f TransferFilter) limit() int {
@@ -61,19 +75,72 @@ func inClause(column string, values []string) (string, []any) {
 	return column + " IN (" + strings.Join(placeholders, ", ") + ")", args
 }
 
-func (f TransferFilter) common(includeSources bool) ([]string, []any) {
+// expandStatuses maps UI-level status groups onto stored table values so
+// querying "running" also matches queued ("pending") jobs, and querying
+// "complete" on downloads also matches "ready" staged copies.
+func expandStatuses(raw []string, isDownload bool) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(raw)+2)
+	add := func(s string) {
+		if s == "" {
+			return
+		}
+		seen[s] = struct{}{}
+	}
+	for _, s := range raw {
+		switch s {
+		case "running":
+			add("pending")
+			add("running")
+		case "complete":
+			add("complete")
+			if isDownload {
+				add("ready")
+			}
+		case "cancelled":
+			add("cancelled")
+			if isDownload {
+				add("expired")
+			}
+		default:
+			add(s)
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for s := range seen {
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func isDownloadOnlySource(s string) bool {
+	return s == string(DownloadDirect) || s == string(DownloadStaged) || s == string(DownloadSegments)
+}
+
+func isDownloadMode(s string) bool {
+	return isDownloadOnlySource(s) || s == string(DownloadWebDAV)
+}
+
+func (f TransferFilter) common(isDownload bool, sources []string) ([]string, []any) {
 	scope, args := f.scope()
 	where := []string{scope}
 
-	if clause, extra := inClause("status", f.Statuses); clause != "" {
+	if statuses := expandStatuses(f.Statuses, isDownload); len(statuses) > 0 {
+		clause, extra := inClause("status", statuses)
 		where = append(where, clause)
 		args = append(args, extra...)
 	}
-	if includeSources {
-		if clause, extra := inClause("source", f.Sources); clause != "" {
-			where = append(where, clause)
-			args = append(args, extra...)
+	if len(sources) > 0 {
+		col := "source"
+		if isDownload {
+			col = "mode"
 		}
+		clause, extra := inClause(col, sources)
+		where = append(where, clause)
+		args = append(args, extra...)
 	}
 	if f.From > 0 {
 		where = append(where, "created_at >= ?")
@@ -92,28 +159,25 @@ func (f TransferFilter) common(includeSources bool) ([]string, []any) {
 
 // FilterUploads returns matching upload jobs, newest first.
 func (d *DB) FilterUploads(ctx context.Context, f TransferFilter) ([]UploadJob, error) {
-	// A source filter that names no upload source at all means the caller
-	// asked only for download sources; answering with every upload would be
-	// the opposite of what they wanted.
+	var uploadSources []string
 	if len(f.Sources) > 0 {
-		matched := false
 		for _, s := range f.Sources {
-			switch s {
-			case "webui", "local", "remote", "webdav", "aliyunpan":
-				matched = true
+			if !isDownloadOnlySource(s) {
+				uploadSources = append(uploadSources, s)
 			}
 		}
-		if !matched {
+		// Every requested source was download-only (e.g. staged / direct / segments).
+		if len(uploadSources) == 0 {
 			return nil, nil
 		}
 	}
 
-	where, args := f.common(true)
+	where, args := f.common(false, uploadSources)
 	args = append(args, f.limit())
 
 	rows, err := d.read.QueryContext(ctx,
 		`SELECT `+jobCols+` FROM upload_jobs WHERE `+strings.Join(where, " AND ")+
-			` ORDER BY created_at DESC LIMIT ?`, args...)
+			` ORDER BY CASE WHEN status IN ('pending', 'running') THEN 0 ELSE 1 END, created_at DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, Translate(err)
 	}
@@ -132,12 +196,25 @@ func (d *DB) FilterUploads(ctx context.Context, f TransferFilter) ([]UploadJob, 
 
 // FilterDownloads returns matching download jobs, newest first.
 func (d *DB) FilterDownloads(ctx context.Context, f TransferFilter) ([]DownloadJob, error) {
-	where, args := f.common(false)
+	var downloadModes []string
+	if len(f.Sources) > 0 {
+		for _, s := range f.Sources {
+			if isDownloadMode(s) {
+				downloadModes = append(downloadModes, s)
+			}
+		}
+		// Every requested source was upload-only (e.g. webui / local / remote / plugin).
+		if len(downloadModes) == 0 {
+			return nil, nil
+		}
+	}
+
+	where, args := f.common(true, downloadModes)
 	args = append(args, f.limit())
 
 	rows, err := d.read.QueryContext(ctx,
 		`SELECT `+downloadCols+` FROM download_jobs WHERE `+strings.Join(where, " AND ")+
-			` ORDER BY created_at DESC LIMIT ?`, args...)
+			` ORDER BY CASE WHEN status IN ('pending', 'running') THEN 0 ELSE 1 END, created_at DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, Translate(err)
 	}
@@ -154,15 +231,170 @@ func (d *DB) FilterDownloads(ctx context.Context, f TransferFilter) ([]DownloadJ
 	return out, Translate(rows.Err())
 }
 
+// SegmentCountsForFiles returns segment_count keyed by file_id so download
+// transfer rows can display accurate multi-segment badges in one batch query.
+func (d *DB) SegmentCountsForFiles(ctx context.Context, fileIDs []string) (map[string]int, error) {
+	if len(fileIDs) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(fileIDs))
+	unique := make([]string, 0, len(fileIDs))
+	for _, id := range fileIDs {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
+		return nil, nil
+	}
+
+	clause, args := inClause("id", unique)
+	rows, err := d.read.QueryContext(ctx, `SELECT id, segment_count FROM files WHERE `+clause, args...)
+	if err != nil {
+		return nil, Translate(err)
+	}
+	defer rows.Close()
+
+	out := make(map[string]int, len(unique))
+	for rows.Next() {
+		var id string
+		var count int
+		if err := rows.Scan(&id, &count); err != nil {
+			return nil, Translate(err)
+		}
+		out[id] = count
+	}
+	return out, Translate(rows.Err())
+}
+
+// TransferSummary computes unfiltered summary counts, today's completed volume,
+// active job IDs and available source facets for the caller's scope.
+func (d *DB) TransferSummary(ctx context.Context, userID string, allUsers bool, todayStartMS int64) (TransferSummaryStats, error) {
+	f := TransferFilter{UserID: userID, AllUsers: allUsers}
+	scope, scopeArgs := f.scope()
+
+	var stats TransferSummaryStats
+	sourceSet := make(map[string]struct{})
+
+	// Active uploads
+	upActiveRows, err := d.read.QueryContext(ctx,
+		`SELECT id FROM upload_jobs WHERE `+scope+` AND status IN ('pending', 'running')`, scopeArgs...)
+	if err != nil {
+		return stats, Translate(err)
+	}
+	for upActiveRows.Next() {
+		var id string
+		if err := upActiveRows.Scan(&id); err != nil {
+			upActiveRows.Close()
+			return stats, Translate(err)
+		}
+		stats.ActiveUploadIDs = append(stats.ActiveUploadIDs, id)
+	}
+	if err := upActiveRows.Err(); err != nil {
+		upActiveRows.Close()
+		return stats, Translate(err)
+	}
+	upActiveRows.Close()
+	stats.ActiveUploads = len(stats.ActiveUploadIDs)
+
+	// Active downloads
+	dlActiveRows, err := d.read.QueryContext(ctx,
+		`SELECT id FROM download_jobs WHERE `+scope+` AND status IN ('pending', 'running')`, scopeArgs...)
+	if err != nil {
+		return stats, Translate(err)
+	}
+	for dlActiveRows.Next() {
+		var id string
+		if err := dlActiveRows.Scan(&id); err != nil {
+			dlActiveRows.Close()
+			return stats, Translate(err)
+		}
+		stats.ActiveDownloadIDs = append(stats.ActiveDownloadIDs, id)
+	}
+	if err := dlActiveRows.Err(); err != nil {
+		dlActiveRows.Close()
+		return stats, Translate(err)
+	}
+	dlActiveRows.Close()
+	stats.ActiveDownloads = len(stats.ActiveDownloadIDs)
+
+	// Finished totals & today's completed stats (uploads)
+	var upFinished, upTodayCount int
+	var upTodayBytes int64
+	upArgs := append([]any{todayStartMS, todayStartMS}, scopeArgs...)
+	if err := d.read.QueryRowContext(ctx,
+		`SELECT
+			COALESCE(SUM(CASE WHEN status IN ('complete', 'failed', 'cancelled') THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status = 'complete' AND (CASE WHEN finished_at > 0 THEN finished_at ELSE created_at END) >= ? THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status = 'complete' AND (CASE WHEN finished_at > 0 THEN finished_at ELSE created_at END) >= ? THEN total_size ELSE 0 END), 0)
+		 FROM upload_jobs WHERE `+scope, upArgs...).Scan(&upFinished, &upTodayCount, &upTodayBytes); err != nil {
+		return stats, Translate(err)
+	}
+
+	// Finished totals & today's completed stats (downloads)
+	var dlFinished, dlTodayCount int
+	var dlTodayBytes int64
+	dlArgs := append([]any{todayStartMS, todayStartMS}, scopeArgs...)
+	if err := d.read.QueryRowContext(ctx,
+		`SELECT
+			COALESCE(SUM(CASE WHEN status IN ('complete', 'ready', 'failed', 'cancelled', 'expired') THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status IN ('complete', 'ready') AND (CASE WHEN finished_at > 0 THEN finished_at ELSE created_at END) >= ? THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status IN ('complete', 'ready') AND (CASE WHEN finished_at > 0 THEN finished_at ELSE created_at END) >= ? THEN total_size ELSE 0 END), 0)
+		 FROM download_jobs WHERE `+scope, dlArgs...).Scan(&dlFinished, &dlTodayCount, &dlTodayBytes); err != nil {
+		return stats, Translate(err)
+	}
+
+	stats.TotalFinished = upFinished + dlFinished
+	stats.CompletedToday = upTodayCount + dlTodayCount
+	stats.BytesToday = upTodayBytes + dlTodayBytes
+
+	// Distinct sources across upload_jobs and download_jobs
+	srcRows, err := d.read.QueryContext(ctx,
+		`SELECT DISTINCT source FROM upload_jobs WHERE `+scope+` AND source <> ''`, scopeArgs...)
+	if err != nil {
+		return stats, Translate(err)
+	}
+	for srcRows.Next() {
+		var s string
+		if err := srcRows.Scan(&s); err == nil && s != "" {
+			sourceSet[s] = struct{}{}
+		}
+	}
+	srcRows.Close()
+
+	modeRows, err := d.read.QueryContext(ctx,
+		`SELECT DISTINCT mode FROM download_jobs WHERE `+scope+` AND mode <> ''`, scopeArgs...)
+	if err != nil {
+		return stats, Translate(err)
+	}
+	for modeRows.Next() {
+		var m string
+		if err := modeRows.Scan(&m); err == nil && m != "" {
+			sourceSet[m] = struct{}{}
+		}
+	}
+	modeRows.Close()
+
+	for s := range sourceSet {
+		stats.Sources = append(stats.Sources, s)
+	}
+	sort.Strings(stats.Sources)
+	return stats, nil
+}
+
 // terminalStatuses are the only ones history deletion will touch. Deleting a
 // running job's row would orphan the transfer that is still writing to it.
 var terminalStatuses = []string{"complete", "failed", "cancelled", "expired", "ready"}
 
 // DeleteFinishedUploads removes history rows. ids narrows to specific jobs;
-// with no ids every finished row matching the filter goes. It returns the
-// deleted rows' ids so a caller can report exactly what happened.
+// with no ids every finished row matching the filter goes.
 func (d *DB) DeleteFinishedUploads(ctx context.Context, f TransferFilter, ids []string) (int64, error) {
-	where, args := f.common(true)
+	where, args := f.common(false, nil)
 
 	clause, extra := inClause("status", terminalStatuses)
 	where = append(where, clause)
@@ -187,7 +419,7 @@ func (d *DB) DeleteFinishedUploads(ctx context.Context, f TransferFilter, ids []
 // remove, so the caller can unlink their cached files before the rows that
 // point at them are gone.
 func (d *DB) FinishedDownloadsToDelete(ctx context.Context, f TransferFilter, ids []string) ([]DownloadJob, error) {
-	where, args := f.common(false)
+	where, args := f.common(true, nil)
 
 	clause, extra := inClause("status", terminalStatuses)
 	where = append(where, clause)

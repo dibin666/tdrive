@@ -221,6 +221,7 @@ func (s *Server) handlePutSegment(w http.ResponseWriter, r *http.Request) {
 				Uploaded: base + uploaded, Total: file.Size,
 				Segment: index, SegmentCount: file.SegmentCount,
 				Status: string(database.JobRunning),
+				Source: job.Source,
 				Speed:  s.progress.speed(job.ID),
 			},
 		})
@@ -242,6 +243,7 @@ func (s *Server) handlePutSegment(w http.ResponseWriter, r *http.Request) {
 				JobID: job.ID, Name: file.Name, Segment: index,
 				SegmentCount: file.SegmentCount,
 				Status:       string(status), Error: message,
+				Source:       job.Source,
 			},
 		})
 		s.fail(w, err, "put segment")
@@ -292,6 +294,7 @@ func (s *Server) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 			Uploaded: file.Size, Total: file.Size,
 			Segment: file.SegmentCount, SegmentCount: file.SegmentCount,
 			Status: string(database.JobComplete),
+			Source: job.Source,
 		},
 	})
 	if dir, err := s.db.DirByID(r.Context(), file.DirID); err == nil {
@@ -321,7 +324,7 @@ func (s *Server) handleCancelUpload(w http.ResponseWriter, r *http.Request) {
 		Type:   events.TypeUpload,
 		UserID: job.UserID,
 		Data: events.UploadProgress{
-			JobID: job.ID, Name: job.Name, Status: string(database.JobCancelled),
+			JobID: job.ID, Name: job.Name, Status: string(database.JobCancelled), Source: job.Source,
 		},
 	})
 	w.WriteHeader(http.StatusNoContent)

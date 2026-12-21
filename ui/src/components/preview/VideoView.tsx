@@ -237,7 +237,7 @@ export default function VideoView({ entry, link, onDownload }: ViewerProps) {
       ref={wrapperRef}
       tabIndex={0}
       onKeyDown={onWrapperKeyDown}
-      className="flex h-full flex-col bg-[var(--bg)] outline-none"
+      className="flex h-full flex-col bg-[var(--surface)] outline-none"
     >
       {/* Zoomable video viewport */}
       <div
@@ -383,7 +383,7 @@ export default function VideoView({ entry, link, onDownload }: ViewerProps) {
             onClick={(e) => e.stopPropagation()}
             className="absolute inset-x-3 top-3 z-20 mx-auto flex max-w-md items-center gap-2 rounded-[var(--radius-control)] border border-white/15 bg-black/75 px-3 py-2 text-xs text-white/90 backdrop-blur"
           >
-            <AlertTriangle size={14} className="shrink-0 text-[var(--color-clay)]" />
+            <AlertTriangle size={14} className="shrink-0 text-[var(--color-warn)]" />
             <span className="min-w-0 flex-1">
               浏览器未能解码视频画面（仅音频或编码不受支持），建议下载到本地观看。
             </span>
@@ -402,7 +402,7 @@ export default function VideoView({ entry, link, onDownload }: ViewerProps) {
             <button
               type="button"
               onClick={zoom.reset}
-              className="ml-0.5 rounded px-1 text-[11px] text-[var(--color-clay)] hover:bg-white/10"
+              className="ml-0.5 rounded-full px-1.5 text-[11px] font-medium text-[#a8c7fa] hover:bg-white/10"
             >
               重置
             </button>
@@ -411,7 +411,7 @@ export default function VideoView({ entry, link, onDownload }: ViewerProps) {
       </div>
 
       {/* Dedicated unscaled controls & zoom bar */}
-      <div className="shrink-0 border-t border-[var(--line)] bg-[var(--bg)] px-3 pb-2 pt-1.5">
+      <div className="shrink-0 border-t border-[var(--line)] bg-[var(--surface)] px-3 pb-2 pt-1.5">
         {/* Scrubbable timeline */}
         <div
           ref={seekBarRef}
@@ -460,12 +460,12 @@ export default function VideoView({ entry, link, onDownload }: ViewerProps) {
               style={{ width: `${bufferedPct}%` }}
             />
             <div
-              className="absolute inset-y-0 left-0 bg-[var(--color-clay)]"
+              className="absolute inset-y-0 left-0 bg-[var(--primary)]"
               style={{ width: `${progressPct}%` }}
             />
           </div>
           <div
-            className="pointer-events-none absolute size-3 -translate-x-1/2 rounded-full bg-[var(--color-clay)] opacity-0 shadow-sm transition-opacity group-hover/seek:opacity-100"
+            className="pointer-events-none absolute size-3 -translate-x-1/2 rounded-full bg-[var(--primary)] opacity-0 shadow-sm transition-opacity group-hover/seek:opacity-100"
             style={{ left: `${progressPct}%` }}
           />
         </div>
@@ -511,7 +511,7 @@ export default function VideoView({ entry, link, onDownload }: ViewerProps) {
                   /* ignore */
                 }
               }}
-              className="hidden h-1 w-14 cursor-pointer appearance-none rounded-full bg-[var(--sunk)] accent-[var(--color-clay)] lg:block"
+              className="m3-range hidden w-14 lg:block"
             />
             <button
               type="button"
@@ -523,8 +523,9 @@ export default function VideoView({ entry, link, onDownload }: ViewerProps) {
             </button>
             <IconButton
               label={loop ? '关闭循环' : '循环播放'}
+              active={loop}
               onClick={() => setLoop((v) => !v)}
-              className={clsx('!p-1.5', loop && 'bg-[var(--clay-soft)] !text-[var(--color-clay)]')}
+              className="!size-7"
             >
               <Repeat size={13} />
             </IconButton>

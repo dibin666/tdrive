@@ -1,97 +1,117 @@
 @import 'tailwindcss';
 
-/* Claude's visual language, written down as tokens so the whole interface
-   stays coherent instead of drifting toward generic dashboard grey.
-
-   The character comes from three decisions: a warm bone paper rather than
-   white, a single clay accent used sparingly, and separation carried by
-   1px low-contrast rules instead of shadows and fills. */
+/* Google Material Design 3 / Google Drive design tokens.
+   Clean tonal surface separation (#f8fafd shell + #ffffff rounded sheet),
+   crisp Google Blue primary accents (#0b57d0 / #a8c7fa), pill navigation
+   containers (#c2e7ff / #004a77), and pure geometric sans-serif typography. */
 
 @theme {
-  /* Paper and ink. The light background is warm off-white; the dark one is a
-     warm near-black rather than a cool slate, so the accent stays at home in
-     both. */
-  --color-paper: #faf9f5;
-  --color-surface: #ffffff;
-  --color-surface-sunk: #f2f0e9;
-  --color-line: #e5e3dc;
-  --color-line-strong: #d5d2c7;
-  --color-ink: #1f1e1d;
-  --color-ink-muted: #6b6963;
-  --color-ink-faint: #97948b;
-
-  --color-paper-dark: #262624;
-  --color-surface-dark: #30302e;
-  --color-surface-sunk-dark: #212120;
-  --color-line-dark: #3d3d3a;
-  --color-line-strong-dark: #4d4d49;
-  --color-ink-dark: #f5f4ee;
-  --color-ink-muted-dark: #a3a096;
-  --color-ink-faint-dark: #7c7a72;
-
-  /* Clay: the one saturated colour in the interface. Everything that is not
-     an action stays neutral so that what is an action reads instantly. */
-  --color-clay: #d97757;
-  --color-clay-hover: #c56647;
-  --color-clay-soft: #f4e6df;
-  --color-clay-soft-dark: #3a2a24;
-
-  --color-danger: #b4462f;
-  --color-danger-soft: #f6e3de;
-  --color-danger-soft-dark: #3b241f;
-  --color-success: #4a7c59;
-  --color-warn: #a2762f;
-
-  --font-sans: 'Inter var', 'Inter', -apple-system, BlinkMacSystemFont,
-    'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-  --font-serif: 'Source Serif 4', 'Songti SC', Georgia, serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: 'Google Sans', 'Roboto', 'Noto Sans', 'Noto Sans CJK SC', -apple-system,
+    BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'Roboto Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --radius-control: 8px;
   --radius-card: 12px;
   --radius-panel: 16px;
+  --radius-dialog: 28px;
 
-  /* Motion is short and only ever touches opacity and transform, so it never
-     costs a layout pass. */
-  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 }
 
 @layer base {
   :root {
-    --bg: var(--color-paper);
-    --surface: var(--color-surface);
-    --sunk: var(--color-surface-sunk);
-    --line: var(--color-line);
-    --line-strong: var(--color-line-strong);
-    --ink: var(--color-ink);
-    --muted: var(--color-ink-muted);
-    --faint: var(--color-ink-faint);
-    --clay-soft: var(--color-clay-soft);
-    --danger-soft: var(--color-danger-soft);
+    --shell: #f8fafd;
+    --bg: #f8fafd;
+    --surface: #ffffff;
+    --surface-elevated: #ffffff;
+    --sunk: #f0f4f9;
+    --sunk-high: #e9eef6;
+    --hover: #e8edf5;
+    --line: #e0e3e7;
+    --line-strong: #c4c7c5;
+    --outline: #747775;
+
+    --ink: #1f1f1f;
+    --muted: #444746;
+    --faint: #747775;
+
+    --primary: #0b57d0;
+    --primary-hover: #0842a0;
+    --on-primary: #ffffff;
+    --nav-active: #c2e7ff;
+    --on-nav-active: #001d35;
+    --selected: #d3e3fd;
+    --selected-soft: #edf2fc;
+
+    --color-danger: #d93025;
+    --danger-soft: #fce8e6;
+    --color-success: #188038;
+    --success-soft: #e6f4ea;
+    --color-warn: #b06000;
+    --warn-soft: #fef7e0;
+
+    --fab-bg: #ffffff;
+    --fab-hover: #edf2fa;
+    --fab-shadow: 0 1px 2px 0 rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15);
+    --fab-shadow-hover: 0 1px 3px 0 rgba(60, 64, 67, 0.3), 0 4px 8px 3px rgba(60, 64, 67, 0.15);
+    --elev-1: 0 1px 2px rgba(60, 64, 67, 0.16), 0 1px 3px 1px rgba(60, 64, 67, 0.08);
+    --elev-2: 0 2px 6px 2px rgba(60, 64, 67, 0.15), 0 1px 2px 0 rgba(60, 64, 67, 0.3);
+    --elev-3: 0 6px 18px 4px rgba(60, 64, 67, 0.16), 0 2px 6px rgba(60, 64, 67, 0.2);
+
+    --snackbar-bg: #303134;
+    --snackbar-ink: #f8f9fa;
   }
 
   .dark {
-    --bg: var(--color-paper-dark);
-    --surface: var(--color-surface-dark);
-    --sunk: var(--color-surface-sunk-dark);
-    --line: var(--color-line-dark);
-    --line-strong: var(--color-line-strong-dark);
-    --ink: var(--color-ink-dark);
-    --muted: var(--color-ink-muted-dark);
-    --faint: var(--color-ink-faint-dark);
-    --clay-soft: var(--color-clay-soft-dark);
-    --danger-soft: var(--color-danger-soft-dark);
+    --shell: #1b1b1b;
+    --bg: #1b1b1b;
+    --surface: #131314;
+    --surface-elevated: #1e1f20;
+    --sunk: #1e1f20;
+    --sunk-high: #282a2c;
+    --hover: #2d2f31;
+    --line: #2d2e30;
+    --line-strong: #5e5e5e;
+    --outline: #8e918f;
+
+    --ink: #e3e3e3;
+    --muted: #c4c7c5;
+    --faint: #8e918f;
+
+    --primary: #a8c7fa;
+    --primary-hover: #c2dbff;
+    --on-primary: #062e6f;
+    --nav-active: #004a77;
+    --on-nav-active: #c2e7ff;
+    --selected: rgba(0, 74, 119, 0.56);
+    --selected-soft: rgba(0, 74, 119, 0.28);
+
+    --color-danger: #f28b82;
+    --danger-soft: rgba(242, 139, 130, 0.16);
+    --color-success: #81c995;
+    --success-soft: rgba(129, 201, 149, 0.16);
+    --color-warn: #fdd663;
+    --warn-soft: rgba(253, 214, 99, 0.16);
+
+    --fab-bg: #37393b;
+    --fab-hover: #44474a;
+    --fab-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.5), 0 4px 8px 3px rgba(0, 0, 0, 0.25);
+    --fab-shadow-hover: 0 2px 6px 0 rgba(0, 0, 0, 0.55), 0 6px 12px 4px rgba(0, 0, 0, 0.3);
+    --elev-1: 0 1px 3px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.28);
+    --elev-2: 0 4px 12px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4);
+    --elev-3: 0 8px 24px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.45);
+
+    --snackbar-bg: #e3e3e3;
+    --snackbar-ink: #1f1f1f;
   }
 
   html,
   body {
-    background: var(--bg);
+    background: var(--shell);
     color: var(--ink);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
-    /* Prevent the rubber-band scroll that makes a full-height app feel
-       broken on iOS. */
     overscroll-behavior: none;
   }
 
@@ -99,21 +119,17 @@
     border-color: var(--line);
   }
 
-  /* A visible ring on keyboard focus only. Mouse users get nothing, keyboard
-     users get an unmissable clay ring. */
   :focus-visible {
-    outline: 2px solid var(--color-clay);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
-    border-radius: 4px;
+    border-radius: 6px;
   }
 
   ::selection {
-    background: var(--clay-soft);
+    background: var(--selected);
     color: var(--ink);
   }
 
-  /* Scrollbars, restrained. The default on Windows is loud enough to break
-     the calm the rest of the palette is going for. */
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
@@ -128,7 +144,7 @@
     border-radius: 999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: var(--muted);
+    background: var(--faint);
     background-clip: content-box;
   }
 
@@ -145,59 +161,100 @@
 
 @layer components {
   .surface {
-    background: var(--surface);
+    background: var(--surface-elevated);
     border: 1px solid var(--line);
     border-radius: var(--radius-card);
   }
 
   .panel {
-    background: var(--surface);
+    background: var(--surface-elevated);
     border: 1px solid var(--line);
     border-radius: var(--radius-panel);
   }
 
-  /* Buttons. The clay fill is reserved for the single primary action on a
-     screen; everything else is a quiet outline or a bare ghost. */
+  .dialog-panel {
+    background: var(--surface-elevated);
+    border-radius: var(--radius-dialog);
+    box-shadow: var(--elev-3);
+  }
+
+  .drive-fab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    height: 3.25rem;
+    padding: 0 1.35rem 0 1rem;
+    border-radius: 16px;
+    background: var(--fab-bg);
+    color: var(--ink);
+    box-shadow: var(--fab-shadow);
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background-color 150ms var(--ease-standard),
+      box-shadow 150ms var(--ease-standard);
+  }
+  .drive-fab:hover {
+    background: var(--fab-hover);
+    box-shadow: var(--fab-shadow-hover);
+  }
+
+  /* Material 3 Pill Buttons */
   .btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
-    border-radius: var(--radius-control);
+    height: 2.25rem;
+    border-radius: 999px;
     font-size: 0.875rem;
     font-weight: 500;
     line-height: 1;
-    padding: 0.5625rem 0.875rem;
+    padding: 0 1.125rem;
     transition:
-      background-color 160ms var(--ease-out-soft),
-      color 160ms var(--ease-out-soft),
-      border-color 160ms var(--ease-out-soft),
-      opacity 160ms var(--ease-out-soft);
+      background-color 150ms var(--ease-standard),
+      color 150ms var(--ease-standard),
+      border-color 150ms var(--ease-standard),
+      box-shadow 150ms var(--ease-standard),
+      opacity 150ms var(--ease-standard);
     cursor: pointer;
     white-space: nowrap;
     user-select: none;
   }
   .btn:disabled {
-    opacity: 0.45;
+    opacity: 0.42;
     cursor: not-allowed;
   }
 
   .btn-primary {
-    background: var(--color-clay);
-    color: #fff;
+    background: var(--primary);
+    color: var(--on-primary);
     border: 1px solid transparent;
   }
   .btn-primary:hover:not(:disabled) {
-    background: var(--color-clay-hover);
+    background: var(--primary-hover);
+    box-shadow: var(--elev-1);
+  }
+
+  .btn-tonal {
+    background: var(--nav-active);
+    color: var(--on-nav-active);
+    border: 1px solid transparent;
+  }
+  .btn-tonal:hover:not(:disabled) {
+    filter: brightness(0.96);
   }
 
   .btn-outline {
     background: transparent;
-    color: var(--ink);
+    color: var(--primary);
     border: 1px solid var(--line-strong);
   }
   .btn-outline:hover:not(:disabled) {
-    background: var(--sunk);
+    background: var(--selected-soft);
+    border-color: var(--primary);
   }
 
   .btn-ghost {
@@ -206,7 +263,7 @@
     border: 1px solid transparent;
   }
   .btn-ghost:hover:not(:disabled) {
-    background: var(--sunk);
+    background: var(--hover);
     color: var(--ink);
   }
 
@@ -219,32 +276,80 @@
     background: var(--danger-soft);
   }
 
+  .btn-danger-solid {
+    background: var(--color-danger);
+    color: #ffffff;
+    border: 1px solid transparent;
+  }
+  .dark .btn-danger-solid {
+    color: #1f1f1f;
+  }
+  .btn-danger-solid:hover:not(:disabled) {
+    filter: brightness(0.92);
+    box-shadow: var(--elev-1);
+  }
+
+  /* Material 3 Outlined Input */
   .input {
     width: 100%;
     background: var(--surface);
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-control);
-    padding: 0.5625rem 0.75rem;
+    padding: 0.5625rem 0.875rem;
     font-size: 0.875rem;
     color: var(--ink);
     transition:
-      border-color 160ms var(--ease-out-soft),
-      box-shadow 160ms var(--ease-out-soft);
+      border-color 150ms var(--ease-standard),
+      box-shadow 150ms var(--ease-standard),
+      background-color 150ms var(--ease-standard);
   }
   .input::placeholder {
     color: var(--faint);
   }
+  .input:hover:not(:disabled):not(:focus) {
+    border-color: var(--outline);
+  }
   .input:focus {
     outline: none;
-    border-color: var(--color-clay);
-    box-shadow: 0 0 0 3px var(--clay-soft);
+    border-color: var(--primary);
+    box-shadow: inset 0 0 0 1px var(--primary);
+  }
+  .input:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    background: var(--sunk);
+  }
+
+  /* Google Drive Pill Search Bar */
+  .search-pill {
+    width: 100%;
+    height: 2.25rem;
+    background: var(--sunk-high);
+    border: 1px solid transparent;
+    border-radius: 999px;
+    padding: 0 0.875rem 0 2.25rem;
+    font-size: 0.8125rem;
+    color: var(--ink);
+    transition:
+      background-color 150ms var(--ease-standard),
+      box-shadow 150ms var(--ease-standard),
+      border-color 150ms var(--ease-standard);
+  }
+  .search-pill::placeholder {
+    color: var(--faint);
+  }
+  .search-pill:focus {
+    outline: none;
+    background: var(--surface);
+    border-color: var(--line);
+    box-shadow: var(--elev-1);
   }
 
   .label {
     display: block;
     font-size: 0.8125rem;
     font-weight: 500;
-    color: var(--muted);
+    color: var(--ink);
     margin-bottom: 0.375rem;
   }
 
@@ -254,13 +359,39 @@
     gap: 0.75rem;
     padding: 0.5rem 0.75rem;
     border-radius: var(--radius-control);
-    transition: background-color 120ms var(--ease-out-soft);
+    transition: background-color 120ms var(--ease-standard);
   }
   .row:hover {
     background: var(--sunk);
   }
   .row[data-selected='true'] {
-    background: var(--clay-soft);
+    background: var(--selected);
+  }
+
+  .nav-pill {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    height: 2.25rem;
+    padding: 0 0.875rem;
+    border-radius: 999px;
+    font-size: 0.875rem;
+    font-weight: 400;
+    color: var(--muted);
+    transition:
+      background-color 140ms var(--ease-standard),
+      color 140ms var(--ease-standard);
+    cursor: pointer;
+    user-select: none;
+  }
+  .nav-pill:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .nav-pill[data-active='true'] {
+    background: var(--nav-active);
+    color: var(--on-nav-active);
+    font-weight: 500;
   }
 
   .chip {
@@ -269,21 +400,60 @@
     gap: 0.25rem;
     font-size: 0.6875rem;
     font-weight: 500;
-    padding: 0.125rem 0.4375rem;
-    border-radius: 999px;
+    padding: 0.125rem 0.5rem;
+    border-radius: 6px;
     background: var(--sunk);
     color: var(--muted);
-    border: 1px solid var(--line);
+    white-space: nowrap;
   }
 
+  .m3-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: 1.875rem;
+    padding: 0 0.75rem;
+    border-radius: 8px;
+    border: 1px solid var(--line-strong);
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.78125rem;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background-color 140ms var(--ease-standard),
+      color 140ms var(--ease-standard),
+      border-color 140ms var(--ease-standard);
+  }
+  .m3-filter-chip:hover {
+    background: var(--sunk);
+    color: var(--ink);
+  }
+  .m3-filter-chip[data-on='true'] {
+    border-color: transparent;
+    background: var(--nav-active);
+    color: var(--on-nav-active);
+    padding-left: 0.5625rem;
+  }
+
+  /* Clean geometric sans heading (replaces legacy serif .display) */
   .display {
-    font-family: var(--font-serif);
+    font-family: var(--font-sans);
     font-weight: 400;
     letter-spacing: -0.01em;
   }
 
-  /* Rendered document content: Markdown and converted Word files. Tailwind
-     resets every element, so a document body has to put the semantics back. */
+  /* Material 3 Range Slider */
+  .m3-range {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--selected);
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+
+  /* Rendered document content (Markdown & Word preview) */
   .markdown-body {
     font-size: 0.9375rem;
     line-height: 1.75;
@@ -293,21 +463,21 @@
   .markdown-body h2,
   .markdown-body h3,
   .markdown-body h4 {
-    font-family: var(--font-serif);
+    font-family: var(--font-sans);
     font-weight: 500;
-    line-height: 1.3;
-    margin: 1.75em 0 0.6em;
+    line-height: 1.35;
+    margin: 1.6em 0 0.6em;
   }
   .markdown-body h1 {
-    font-size: 1.6em;
+    font-size: 1.55em;
   }
   .markdown-body h2 {
-    font-size: 1.3em;
+    font-size: 1.25em;
     border-bottom: 1px solid var(--line);
     padding-bottom: 0.3em;
   }
   .markdown-body h3 {
-    font-size: 1.1em;
+    font-size: 1.08em;
   }
   .markdown-body p,
   .markdown-body ul,
@@ -331,7 +501,7 @@
     margin: 0.25em 0;
   }
   .markdown-body a {
-    color: var(--color-clay);
+    color: var(--primary);
     text-decoration: underline;
     text-underline-offset: 2px;
   }
@@ -342,7 +512,7 @@
     font-style: italic;
   }
   .markdown-body blockquote {
-    border-left: 3px solid var(--line-strong);
+    border-left: 3px solid var(--primary);
     padding-left: 1em;
     color: var(--muted);
   }
@@ -350,8 +520,8 @@
     font-family: var(--font-mono);
     font-size: 0.85em;
     background: var(--sunk);
-    padding: 0.15em 0.35em;
-    border-radius: 4px;
+    padding: 0.15em 0.4em;
+    border-radius: 5px;
   }
   .markdown-body pre {
     background: var(--sunk);
@@ -371,7 +541,7 @@
   .markdown-body th,
   .markdown-body td {
     border: 1px solid var(--line);
-    padding: 0.4em 0.7em;
+    padding: 0.45em 0.75em;
     text-align: left;
   }
   .markdown-body th {
@@ -388,8 +558,6 @@
     border-radius: var(--radius-card);
   }
 
-  /* shiki emits both themes as CSS variables; this picks the one that matches
-     the current mode without re-highlighting on a theme switch. */
   .shiki-host pre {
     background: transparent !important;
     margin: 0;
@@ -409,19 +577,17 @@
 
 @layer utilities {
   .fade-in {
-    animation: fade-in 200ms var(--ease-out-soft) both;
+    animation: fade-in 180ms var(--ease-standard) both;
   }
   .rise-in {
-    animation: rise-in 220ms var(--ease-out-soft) both;
+    animation: rise-in 200ms var(--ease-standard) both;
   }
   .sheet-in {
-    animation: sheet-in 240ms var(--ease-out-soft) both;
+    animation: sheet-in 220ms var(--ease-standard) both;
   }
   .slide-in-right {
-    animation: slide-in-right 240ms var(--ease-out-soft) both;
+    animation: slide-in-right 220ms var(--ease-standard) both;
   }
-  /* Respect a device's safe area so the mobile bottom bar clears the home
-     indicator. */
   .pb-safe {
     padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
   }

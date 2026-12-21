@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
-import { Check, ExternalLink, Hash, Loader2, Plus, ShieldCheck } from 'lucide-react'
+import { Check, ExternalLink, Loader2, Plus, ShieldCheck } from 'lucide-react'
 import { api, type ChannelOption } from '../lib/api'
 import { useApp } from '../app/context'
-import { Button, Field, Input, Spinner, toast } from '../components/primitives'
+import { Logo } from '../components/icons'
+import { Button, Field, Input, Segmented, Spinner, toast } from '../components/primitives'
 
 /**
  * The first-run wizard. The account is the only mandatory first-run step;
@@ -27,61 +28,63 @@ export function Setup() {
           : 4
 
   return (
-    <div className="mx-auto flex min-h-full max-w-lg flex-col justify-center px-5 py-12">
-      <header className="mb-8">
-        <Logo />
-        <h1 className="display mt-5 text-2xl">TDrive 初始设置</h1>
-        <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">
-          创建管理员账号即可开始使用。Telegram 存储可在设置中随时配置，超过 2 GB 的文件会自动分卷。
-        </p>
-      </header>
+    <div className="flex min-h-full flex-col items-center justify-center bg-[#f0f4f9] px-4 py-10 dark:bg-[#1b1b1b]">
+      <div className="w-full max-w-[560px] rise-in">
+        <div className="rounded-[28px] border border-[var(--line)] bg-[var(--surface)] p-7 shadow-[0_1px_3px_rgba(0,0,0,0.06),0_4px_16px_rgba(0,0,0,0.04)] sm:p-9 dark:shadow-[0_4px_24px_rgba(0,0,0,0.35)]">
+          <header className="mb-7">
+            <Logo size="lg" />
+            <h1 className="mt-5 text-[24px] font-normal tracking-tight text-[var(--ink)]">
+              初始设置
+            </h1>
+            <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted)]">
+              创建管理员账号即可进入网盘。Telegram 存储参数也可以稍后在设置中随时配置，超过 2 GB 的文件会自动分卷。
+            </p>
+          </header>
 
-      <ol className="mb-7 flex items-center gap-2" aria-label="设置进度">
-        {['账号', 'API', '登录', '频道'].map((label, i) => (
-          <li key={label} className="flex flex-1 items-center gap-2">
-            <span
-              className={clsx(
-                'flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-medium transition-colors',
-                i < step
-                  ? 'bg-[var(--color-clay)] text-white'
-                  : i === step
-                    ? 'border border-[var(--color-clay)] text-[var(--color-clay)]'
-                    : 'border border-[var(--line)] text-[var(--faint)]',
-              )}
-            >
-              {i < step ? <Check size={12} /> : i + 1}
-            </span>
-            <span
-              className={clsx(
-                'text-xs',
-                i === step ? 'text-[var(--ink)]' : 'text-[var(--faint)]',
-              )}
-            >
-              {label}
-            </span>
-            {i < 3 && <span className="h-px flex-1 bg-[var(--line)]" />}
-          </li>
-        ))}
-      </ol>
+          <ol className="mb-7 flex items-center gap-2" aria-label="设置进度">
+            {['账号', 'API', '登录', '频道'].map((label, i) => (
+              <li key={label} className="flex flex-1 items-center gap-2">
+                <span
+                  className={clsx(
+                    'flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-medium transition-colors',
+                    i < step
+                      ? 'bg-[var(--primary)] text-[var(--on-primary)]'
+                      : i === step
+                        ? 'border-2 border-[var(--primary)] bg-[var(--selected-soft)] text-[var(--primary)]'
+                        : 'border border-[var(--line-strong)] text-[var(--faint)]',
+                  )}
+                >
+                  {i < step ? <Check size={12} strokeWidth={2.5} /> : i + 1}
+                </span>
+                <span
+                  className={clsx(
+                    'text-xs font-medium',
+                    i === step ? 'text-[var(--ink)]' : 'text-[var(--faint)]',
+                  )}
+                >
+                  {label}
+                </span>
+                {i < 3 && (
+                  <span
+                    className={clsx(
+                      'h-px flex-1 transition-colors',
+                      i < step ? 'bg-[var(--primary)]' : 'bg-[var(--line)]',
+                    )}
+                  />
+                )}
+              </li>
+            ))}
+          </ol>
 
-      <div className="panel p-6 rise-in">
-        {step === 0 && <AccountStep onSubmit={completeSetup} />}
-        {step === 1 && <CredentialsStep onDone={refreshStatus} />}
-        {step === 2 && <LoginStep onDone={refreshStatus} />}
-        {step === 3 && <ChannelStep onDone={refreshStatus} />}
-        {step === 4 && <DoneStep />}
+          <div>
+            {step === 0 && <AccountStep onSubmit={completeSetup} />}
+            {step === 1 && <CredentialsStep onDone={refreshStatus} />}
+            {step === 2 && <LoginStep onDone={refreshStatus} />}
+            {step === 3 && <ChannelStep onDone={refreshStatus} />}
+            {step === 4 && <DoneStep />}
+          </div>
+        </div>
       </div>
-    </div>
-  )
-}
-
-export function Logo() {
-  return (
-    <div className="flex items-center gap-2.5">
-      <span className="flex size-8 items-center justify-center rounded-[10px] bg-[var(--color-clay)] text-white">
-        <Hash size={17} />
-      </span>
-      <span className="display text-lg">TDrive</span>
     </div>
   )
 }
@@ -98,6 +101,7 @@ function AccountStep({
   const [error, setError] = useState<string | null>(null)
 
   const submit = async () => {
+    if (!username.trim()) return setError('请输入用户名')
     if (password !== confirm) return setError('两次输入的密码不一致')
     if (password.length < 8) return setError('密码至少 8 位字符')
     setBusy(true)
@@ -115,7 +119,7 @@ function AccountStep({
     <div className="space-y-4">
       <StepHeader
         title="创建管理员账号"
-        description="该账号用于登录 WebUI 与 WebDAV。创建后可直接进入系统，Telegram 参数可稍后配置。"
+        description="该账号用于登录 WebUI 与 WebDAV。创建后即可进入系统。"
       />
       <Field label="用户名">
         <Input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus autoComplete="username" />
@@ -137,7 +141,7 @@ function AccountStep({
           autoComplete="new-password"
         />
       </Field>
-      <Button variant="primary" className="w-full" loading={busy} onClick={() => void submit()}>
+      <Button variant="primary" className="h-10 w-full" loading={busy} onClick={() => void submit()}>
         创建管理员并进入系统
       </Button>
     </div>
@@ -175,7 +179,7 @@ export function CredentialsStep({ onDone }: { onDone: () => Promise<void> }) {
         href="https://my.telegram.org/apps"
         target="_blank"
         rel="noreferrer"
-        className="flex items-center gap-1.5 text-sm text-[var(--color-clay)] hover:underline"
+        className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--primary)] hover:underline"
       >
         前往 my.telegram.org 申请
         <ExternalLink size={13} />
@@ -302,6 +306,7 @@ export function LoginStep({ onDone }: { onDone: () => Promise<void> }) {
             登录
           </Button>
           <button
+            type="button"
             className="w-full text-xs text-[var(--muted)] hover:text-[var(--ink)]"
             onClick={() => void run(async () => { await api.sendCode(phone) })}
           >
@@ -312,8 +317,8 @@ export function LoginStep({ onDone }: { onDone: () => Promise<void> }) {
 
       {stage === 'password' && (
         <>
-          <div className="flex items-start gap-2 rounded-[var(--radius-control)] bg-[var(--sunk)] p-3 text-xs text-[var(--muted)]">
-            <ShieldCheck size={15} className="mt-px shrink-0 text-[var(--color-clay)]" />
+          <div className="flex items-start gap-2.5 rounded-xl bg-[var(--selected-soft)] p-3 text-xs text-[var(--primary)]">
+            <ShieldCheck size={15} className="mt-px shrink-0" />
             <span>当前账号已启用两步验证{hint ? `，密码提示：${hint}` : ''}。</span>
           </div>
           <Field label="两步验证密码" error={error ?? undefined}>
@@ -401,25 +406,15 @@ export function ChannelStep({
         description="所有文件均存入该频道。目录结构与分卷信息均以标签写入消息，支持随时重建索引。"
       />
 
-      <div className="flex gap-1 rounded-[var(--radius-control)] border border-[var(--line)] p-0.5">
-        {(
-          [
-            ['create', '新建专属频道'],
-            ['existing', '使用已有频道'],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            onClick={() => setMode(value)}
-            className={clsx(
-              'flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-              mode === value ? 'bg-[var(--sunk)] text-[var(--ink)]' : 'text-[var(--muted)]',
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        value={mode}
+        onChange={setMode}
+        className="w-full"
+        options={[
+          { value: 'create', label: '新建专属频道' },
+          { value: 'existing', label: '使用已有频道' },
+        ]}
+      />
 
       {mode === 'create' ? (
         <>
@@ -454,6 +449,7 @@ export function ChannelStep({
           {options.map((opt) => (
             <button
               key={opt.tgId}
+              type="button"
               disabled={!opt.canPost || busy}
               onClick={() => void choose(opt)}
               className="row w-full justify-between disabled:cursor-not-allowed disabled:opacity-45"
@@ -461,11 +457,11 @@ export function ChannelStep({
             >
               <span className="min-w-0 truncate text-sm">{opt.title}</span>
               {opt.tgId === selected ? (
-                <Check size={14} className="shrink-0 text-[var(--color-clay)]" />
+                <Check size={15} className="shrink-0 text-[var(--primary)]" />
               ) : !opt.canPost ? (
                 <span className="chip shrink-0">只读</span>
               ) : busy ? (
-                <Loader2 size={13} className="animate-spin" />
+                <Loader2 size={14} className="animate-spin text-[var(--primary)]" />
               ) : null}
             </button>
           ))}
@@ -477,15 +473,15 @@ export function ChannelStep({
 
 function DoneStep() {
   return (
-    <div className="space-y-4 text-center">
-      <span className="mx-auto flex size-11 items-center justify-center rounded-full bg-[var(--clay-soft)]">
-        <Check size={20} className="text-[var(--color-clay)]" />
+    <div className="space-y-4 py-2 text-center">
+      <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-[var(--success-soft)]">
+        <Check size={22} className="text-[var(--color-success)]" />
       </span>
       <div>
-        <h2 className="display text-lg">初始化完成</h2>
-        <p className="mt-1.5 text-sm text-[var(--muted)]">存储配置已就绪，可开始上传文件。</p>
+        <h2 className="text-lg font-medium text-[var(--ink)]">初始化完成</h2>
+        <p className="mt-1.5 text-sm text-[var(--muted)]">存储配置已就绪，现在可以开始上传和管理文件了。</p>
       </div>
-      <Button variant="primary" className="w-full" onClick={() => (window.location.href = '/files')}>
+      <Button variant="primary" className="h-10 w-full" onClick={() => (window.location.href = '/files')}>
         进入网盘
       </Button>
     </div>
@@ -495,8 +491,8 @@ function DoneStep() {
 function StepHeader({ title, description }: { title: string; description: string }) {
   return (
     <div>
-      <h2 className="display text-lg">{title}</h2>
-      <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted)]">{description}</p>
+      <h2 className="text-base font-medium text-[var(--ink)]">{title}</h2>
+      <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">{description}</p>
     </div>
   )
 }

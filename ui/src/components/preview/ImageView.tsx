@@ -106,7 +106,7 @@ export default function ImageView({ entry, link }: ViewerProps) {
             <button
               type="button"
               onClick={zoom.reset}
-              className="ml-0.5 rounded px-1 text-[11px] text-[var(--color-clay)] hover:bg-[var(--clay-soft)]"
+              className="ml-0.5 rounded-full px-1.5 text-[11px] font-medium text-[var(--primary)] hover:bg-[var(--selected-soft)]"
             >
               重置
             </button>
@@ -114,7 +114,7 @@ export default function ImageView({ entry, link }: ViewerProps) {
         )}
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-[var(--line)] bg-[var(--bg)] px-3 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-[var(--line)] bg-[var(--surface)] px-3 py-1.5">
         <IconButton label="缩小" onClick={zoom.zoomOut}>
           <Minus size={15} />
         </IconButton>

@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
 import { AppProvider, useApp, useRoute } from './app/context'
+import { ContextMenuHost, closeContextMenu } from './components/ContextMenu'
 import { Shell } from './components/Shell'
-import { Spinner, ToastHost } from './components/primitives'
+import { ConfirmHost, Spinner, ToastHost } from './components/primitives'
 import { Files } from './routes/Files'
 import { Login } from './routes/Login'
 import { PluginList, PluginView } from './routes/Plugins'
@@ -13,6 +14,8 @@ export default function App() {
   return (
     <AppProvider>
       <Router />
+      <ContextMenuHost />
+      <ConfirmHost />
       <ToastHost />
     </AppProvider>
   )
@@ -22,11 +25,11 @@ function Router() {
   const { ready, status, user } = useApp()
   const { path, navigate } = useRoute()
 
-  // Creating the first WebUI account is the only mandatory first-run step.
-  // Telegram credentials, login and the storage channel can be configured from
-  // Settings later, so a fresh deployment is usable even before Telegram is
-  // connected.
   const needsWizard = status?.needsSetup
+
+  useEffect(() => {
+    closeContextMenu()
+  }, [path])
 
   useEffect(() => {
     if (!ready) return
@@ -36,7 +39,7 @@ function Router() {
 
   if (!ready) {
     return (
-      <div className="flex h-full items-center justify-center">
+      <div className="flex h-full items-center justify-center bg-[var(--shell)]">
         <Spinner className="size-6" />
       </div>
     )
@@ -45,12 +48,9 @@ function Router() {
   if (!user && !status?.needsSetup) {
     return <Login />
   }
-  // A successful login updates the session but the login form does not own
-  // the route. Keep the stale URL from being interpreted as a drive path
-  // while the redirect effect above replaces it with the files route.
   if (user && path === '/login') {
     return (
-      <div className="flex h-full items-center justify-center">
+      <div className="flex h-full items-center justify-center bg-[var(--shell)]">
         <Spinner className="size-6" />
       </div>
     )
@@ -74,10 +74,6 @@ function Router() {
     )
   }
 
-  // Plugin routes have to be matched before the drive fallthrough below, which
-  // reads any unmatched path as a folder name. The '/plugin/' prefix is spelled
-  // out rather than using startsWith('/plugin') so a future /plugin-something
-  // cannot be swallowed by it.
   if (path === '/plugin') {
     return (
       <Shell active="plugins" path="/" onNavigate={navigate}>
@@ -94,7 +90,6 @@ function Router() {
     )
   }
 
-  // Everything else is a drive path: /files/电影/2024 browses /电影/2024.
   const drivePath = decodeURI(path.replace(/^\/files/, '')) || '/'
   return (
     <Shell active="files" path={drivePath} onNavigate={navigate}>

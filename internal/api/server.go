@@ -188,6 +188,7 @@ func (s *Server) Routes() http.Handler {
 		// The merged transfer history. Uploads and downloads are listed,
 		// filtered and deleted together because that is how they are read.
 		r.Get("/transfers", s.handleListTransfers)
+		r.Get("/transfers/summary", s.handleTransferSummary)
 		r.Delete("/transfers", s.handleDeleteTransfers)
 		r.Delete("/transfers/{kind}/{id}", s.handleDeleteTransfer)
 
@@ -363,7 +364,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth.SetRefreshCookie(w, tokens, s.secureCookies(r))
-	writeJSON(w, http.StatusCreated, loginBody{Tokens: tokens, User: user})
+	writeJSON(w, http.StatusCreated, loginBody{Tokens: tokens, User: s.userBodyFor(r.Context(), user)})
 }
 
 type loginRequest struct {
@@ -372,8 +373,8 @@ type loginRequest struct {
 }
 
 type loginBody struct {
-	Tokens auth.Tokens   `json:"tokens"`
-	User   database.User `json:"user"`
+	Tokens auth.Tokens `json:"tokens"`
+	User   userBody    `json:"user"`
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -387,7 +388,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth.SetRefreshCookie(w, tokens, s.secureCookies(r))
-	writeJSON(w, http.StatusOK, loginBody{Tokens: tokens, User: user})
+	writeJSON(w, http.StatusOK, loginBody{Tokens: tokens, User: s.userBodyFor(r.Context(), user)})
 }
 
 func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
@@ -403,7 +404,7 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth.SetRefreshCookie(w, tokens, s.secureCookies(r))
-	writeJSON(w, http.StatusOK, loginBody{Tokens: tokens, User: user})
+	writeJSON(w, http.StatusOK, loginBody{Tokens: tokens, User: s.userBodyFor(r.Context(), user)})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

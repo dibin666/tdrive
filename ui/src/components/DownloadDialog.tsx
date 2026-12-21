@@ -174,7 +174,7 @@ export function DownloadDialog({
       width="max-w-2xl"
       footer={
         <>
-          <Button onClick={onClose}>取消</Button>
+          <Button variant="ghost" onClick={onClose}>取消</Button>
           <Button
             variant="primary"
             loading={starting}
@@ -206,22 +206,22 @@ export function DownloadDialog({
                   disabled={!info.available}
                   onClick={() => setMode(info.mode)}
                   className={clsx(
-                    'flex w-full items-start gap-3 rounded-[var(--radius-card)] border p-3 text-left transition-colors',
+                    'flex w-full cursor-pointer items-start gap-3 rounded-2xl border p-3.5 text-left transition-colors',
                     active
-                      ? 'border-[var(--color-clay)] bg-[var(--clay-soft)]'
-                      : 'border-[var(--line)] hover:border-[var(--line-strong)]',
+                      ? 'border-[var(--primary)] bg-[var(--selected-soft)]'
+                      : 'border-[var(--line)] hover:border-[var(--line-strong)] hover:bg-[var(--sunk)]',
                     !info.available && 'cursor-not-allowed opacity-45',
                   )}
                 >
                   <Icon
                     size={17}
-                    className={clsx('mt-0.5 shrink-0', active ? 'text-[var(--color-clay)]' : 'text-[var(--faint)]')}
+                    className={clsx('mt-0.5 shrink-0', active ? 'text-[var(--primary)]' : 'text-[var(--faint)]')}
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium">{meta.title}</span>
                       {info.recommended && info.available && (
-                        <span className="chip !border-transparent !bg-[var(--clay-soft)] !text-[var(--color-clay)]">
+                        <span className="chip !bg-[var(--nav-active)] !text-[var(--on-nav-active)]">
                           推荐
                         </span>
                       )}
@@ -232,7 +232,7 @@ export function DownloadDialog({
                       <p className="mt-1 text-xs leading-relaxed text-[var(--faint)]">{info.reason}</p>
                     )}
                   </div>
-                  {active && <Check size={15} className="mt-0.5 shrink-0 text-[var(--color-clay)]" />}
+                  {active && <Check size={16} className="mt-0.5 shrink-0 text-[var(--primary)]" />}
                 </button>
               )
             })}
@@ -321,5 +321,5 @@ function LinkRow({ url, label }: { url: string; label: string }) {
 /** DownloadSpinner is the inline indicator the file list shows while a
  *  download is being prepared. */
 export function DownloadSpinner() {
-  return <Loader2 size={14} className="animate-spin text-[var(--color-clay)]" />
+  return <Loader2 size={14} className="animate-spin text-[var(--primary)]" />
 }

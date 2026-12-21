@@ -8,21 +8,34 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { api, setAccessToken, type PluginStatus, type Status, type User } from '../lib/api'
+import {
+  api,
+  setAccessToken,
+  type PluginStatus,
+  type Stats,
+  type Status,
+  type TransferSummary,
+  type User,
+} from '../lib/api'
 import { events } from '../lib/events'
 
 type Theme = 'light' | 'dark'
+export type QuickFileAction = 'upload' | 'mkdir' | 'remote'
 
 interface AppState {
   ready: boolean
   status: Status | null
   user: User | null
+  stats: Stats | null
+  transferSummary: TransferSummary | null
   theme: Theme
-  /** The signed-in account's own plugins. They live here rather than in the
-   *  sidebar because the sidebar, the plugin list and a plugin's own page all
-   *  need the same array, and all three already read this context. */
   plugins: PluginStatus[]
+  pendingFileAction: QuickFileAction | null
+  requestFileAction: (action: QuickFileAction) => void
+  consumeFileAction: () => void
   refreshPlugins: () => Promise<void>
+  refreshStats: () => Promise<void>
+  refreshTransferSummary: () => Promise<void>
   toggleTheme: () => void
   refreshStatus: () => Promise<void>
   signIn: (username: string, password: string) => Promise<void>
@@ -42,7 +55,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
   const [status, setStatus] = useState<Status | null>(null)
   const [user, setUser] = useState<User | null>(null)
+  const [stats, setStats] = useState<Stats | null>(null)
+  const [transferSummary, setTransferSummary] = useState<TransferSummary | null>(null)
   const [plugins, setPlugins] = useState<PluginStatus[]>([])
+  const [pendingFileAction, setPendingFileAction] = useState<QuickFileAction | null>(null)
   const [theme, setTheme] = useState<Theme>(() =>
     document.documentElement.classList.contains('dark') ? 'dark' : 'light',
   )
@@ -51,12 +67,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       setStatus(await api.status())
     } catch {
-      /* the status endpoint is open, so a failure means the server is down */
+      /* server unreachable */
     }
   }, [])
 
-  // A failed fetch is swallowed on purpose: an empty plugin group is the right
-  // degraded state, and it must never be a reason the shell fails to render.
   const refreshPlugins = useCallback(async () => {
     try {
       setPlugins(await api.plugins())
@@ -65,8 +79,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // Boot: try to resume a session from the refresh cookie before deciding
-  // whether to show the login form, so a reload does not bounce the user out.
+  const refreshStats = useCallback(async () => {
+    try {
+      setStats(await api.stats())
+    } catch {
+      /* optional shell readout */
+    }
+  }, [])
+
+  const refreshTransferSummary = useCallback(async () => {
+    try {
+      setTransferSummary(await api.transferSummary())
+    } catch {
+      /* optional shell badge */
+    }
+  }, [])
+
   useEffect(() => {
     let cancelled = false
     ;(async () => {
@@ -75,7 +103,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         try {
           const me = await api.me()
           if (!cancelled) setUser(me)
-          if (!cancelled) await refreshPlugins()
+          if (!cancelled) {
+            await Promise.all([refreshPlugins(), refreshStats(), refreshTransferSummary()])
+          }
         } catch {
           setAccessToken(null)
         }
@@ -85,21 +115,48 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [refreshStatus, refreshPlugins])
+  }, [refreshStatus, refreshPlugins, refreshStats, refreshTransferSummary])
 
-  // Telegram state changes arrive over the event stream, so the setup wizard
-  // advances on its own instead of asking the user to refresh.
+  // Keep Telegram state, storage stats and sidebar transfer badge in sync via SSE.
   useEffect(() => {
     if (!user) return
-    return events.subscribe((event) => {
+    let summaryTimer: number | undefined
+    let statsTimer: number | undefined
+
+    const scheduleSummary = () => {
+      if (summaryTimer !== undefined) return
+      summaryTimer = window.setTimeout(() => {
+        summaryTimer = undefined
+        void refreshTransferSummary()
+      }, 900)
+    }
+
+    const scheduleStats = () => {
+      if (statsTimer !== undefined) return
+      statsTimer = window.setTimeout(() => {
+        statsTimer = undefined
+        void refreshStats()
+        void api.me().then(setUser).catch(() => {})
+      }, 1200)
+    }
+
+    const unsubscribe = events.subscribe((event) => {
       if (event.type === 'telegram') {
         setStatus((prev) => (prev ? { ...prev, telegram: event.data as Status['telegram'] } : prev))
+      } else if (event.type === 'upload' || event.type === 'download') {
+        scheduleSummary()
+      } else if (event.type === 'tree') {
+        scheduleStats()
       }
     })
-  }, [user])
 
-  // The access token expires every fifteen minutes; refreshing on a shorter
-  // interval keeps long-running uploads from tripping over an expiry.
+    return () => {
+      unsubscribe()
+      window.clearTimeout(summaryTimer)
+      window.clearTimeout(statsTimer)
+    }
+  }, [user, refreshStats, refreshTransferSummary])
+
   const refreshTimer = useRef<number | undefined>(undefined)
   useEffect(() => {
     if (!user) return
@@ -122,15 +179,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  const requestFileAction = useCallback((action: QuickFileAction) => {
+    setPendingFileAction(action)
+  }, [])
+
+  const consumeFileAction = useCallback(() => {
+    setPendingFileAction(null)
+  }, [])
+
   const signIn = useCallback(
     async (username: string, password: string) => {
       const res = await api.login(username, password)
       setAccessToken(res.tokens.accessToken)
       setUser(res.user)
-      await refreshStatus()
-      await refreshPlugins()
+      await Promise.all([refreshStatus(), refreshPlugins(), refreshStats(), refreshTransferSummary()])
     },
-    [refreshStatus, refreshPlugins],
+    [refreshStatus, refreshPlugins, refreshStats, refreshTransferSummary],
   )
 
   const completeSetup = useCallback(
@@ -138,9 +202,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const res = await api.setup(username, password)
       setAccessToken(res.tokens.accessToken)
       setUser(res.user)
-      await refreshStatus()
+      await Promise.all([refreshStatus(), refreshStats(), refreshTransferSummary()])
     },
-    [refreshStatus],
+    [refreshStatus, refreshStats, refreshTransferSummary],
   )
 
   const signOut = useCallback(async () => {
@@ -149,6 +213,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } finally {
       setAccessToken(null)
       setUser(null)
+      setStats(null)
+      setTransferSummary(null)
       setPlugins([])
       events.stop()
       await refreshStatus()
@@ -157,24 +223,50 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(
     () => ({
-      ready, status, user, plugins, refreshPlugins, theme, toggleTheme,
-      refreshStatus, signIn, completeSetup, signOut,
+      ready,
+      status,
+      user,
+      stats,
+      transferSummary,
+      plugins,
+      pendingFileAction,
+      requestFileAction,
+      consumeFileAction,
+      refreshPlugins,
+      refreshStats,
+      refreshTransferSummary,
+      theme,
+      toggleTheme,
+      refreshStatus,
+      signIn,
+      completeSetup,
+      signOut,
     }),
     [
-      ready, status, user, plugins, refreshPlugins, theme, toggleTheme,
-      refreshStatus, signIn, completeSetup, signOut,
+      ready,
+      status,
+      user,
+      stats,
+      transferSummary,
+      plugins,
+      pendingFileAction,
+      requestFileAction,
+      consumeFileAction,
+      refreshPlugins,
+      refreshStats,
+      refreshTransferSummary,
+      theme,
+      toggleTheme,
+      refreshStatus,
+      signIn,
+      completeSetup,
+      signOut,
     ],
   )
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
 }
 
-/**
- * useRoute is a minimal history-based router.
- *
- * The app has four destinations and one of them carries a path. A routing
- * library would be more code than this and one more thing to keep current.
- */
 export function useRoute() {
   const [path, setPath] = useState(() => window.location.pathname)
 

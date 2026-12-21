@@ -16,7 +16,6 @@ import {
   FolderInput,
   FolderOpen,
   FolderPlus,
-  Home,
   Info,
   LayoutGrid,
   Link2,
@@ -56,6 +55,7 @@ import {
   Input,
   Modal,
   Spinner,
+  confirmDialog,
   toast,
 } from '../components/primitives'
 import { EntryIcon } from '../components/icons'
@@ -63,7 +63,7 @@ import { MovePicker } from '../components/MovePicker'
 import { BatchRename } from '../components/BatchRename'
 import { DownloadDialog } from '../components/DownloadDialog'
 import { PreviewPane } from '../components/preview/PreviewModal'
-import { ContextMenu, useContextMenu, type MenuItem } from '../components/ContextMenu'
+import { openAnchorMenu, openContextMenu, type MenuItem } from '../components/ContextMenu'
 import {
   FolderColumn,
   type SortField,
@@ -73,14 +73,12 @@ import {
 
 const MIN_FILES_PX = 260
 const MIN_PREVIEW_PX = 300
-const DEFAULT_PREVIEW_RATIO = 0.46
-/** Comfortable width per visible nested column before upper layers auto-tuck
- *  into the left hidden rail. */
-const MIN_COMFORTABLE_COL_PX = 210
+const DEFAULT_PREVIEW_RATIO = 0.44
+const MIN_COMFORTABLE_COL_PX = 215
 const HIDDEN_RAIL_PX = 44
-const THUMB_MIN_PX = 80
+const THUMB_MIN_PX = 96
 const THUMB_MAX_PX = 280
-const THUMB_DEFAULT_PX = 136
+const THUMB_DEFAULT_PX = 168
 const VIEW_BY_PATH_KEY = 'tdrive.viewByPath'
 const THUMB_SIZE_KEY = 'tdrive.thumbSize'
 const MAX_SAVED_VIEW_PATHS = 200
@@ -149,11 +147,9 @@ function useMediaQuery(query: string): boolean {
 }
 
 export function Files({ path, onNavigate }: { path: string; onNavigate: (to: string) => void }) {
-  const { status, user } = useApp()
+  const { status, user, pendingFileAction, consumeFileAction } = useApp()
   const isWide = useMediaQuery('(min-width: 768px)')
 
-  // Each folder/page keeps its own independent list vs nine-grid view mode,
-  // defaulting to list until toggled for that specific path.
   const [viewByPath, setViewByPath] = useState<Record<string, ViewMode>>(loadViewByPath)
   const [thumbSize, setThumbSize] = useState<number>(() => {
     const saved = Number(localStorage.getItem(THUMB_SIZE_KEY))
@@ -172,25 +168,21 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
     return saved === null ? true : saved === 'true'
   })
 
-  // Nested column stack state derived from the route path, plus per-layer hide state.
   const chainPaths = useMemo(() => buildChainPaths(path), [path])
   const isNestedActive = isWide && nestedEnabled
   const [hiddenPaths, setHiddenPaths] = useState<string[]>([])
   const [activeColumnPath, setActiveColumnPath] = useState<string>(path)
   const [reloadVersion, setReloadVersion] = useState(0)
 
-  // Shared listing cache so hiding/unhiding a layer restores instantaneously.
   const listingCacheRef = useRef<Map<string, Listing>>(new Map())
   const [columnEntries, setColumnEntries] = useState<Record<string, Entry[]>>({})
 
-  // Active column selection snapshot for SelectionBar and keyboard shortcuts.
   const [activeSelection, setActiveSelection] = useState<{
     colPath: string
     api: SelectionApi<Entry>
     entries: Entry[]
   } | null>(null)
 
-  // Right-side split preview pane state (independent of folder nesting).
   const [previewOpen, setPreviewOpen] = useState(false)
   const [previewEntry, setPreviewEntry] = useState<Entry | null>(null)
   const [previewSourcePath, setPreviewSourcePath] = useState<string | null>(null)
@@ -208,7 +200,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
   const columnsScrollRef = useRef<HTMLDivElement>(null)
   const prevChainLenRef = useRef(chainPaths.length)
 
-  // Modals / dialogs scoped to a target directory path.
   const [modalPath, setModalPath] = useState<string>(path)
   const [newFolderOpen, setNewFolderOpen] = useState(false)
   const [renaming, setRenaming] = useState<Entry | null>(null)
@@ -218,15 +209,24 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
   const [uploadOpen, setUploadOpen] = useState(false)
   const [moving, setMoving] = useState<string[] | null>(null)
 
-  const { menu, openMenu, closeMenu } = useContextMenu()
+  const openModalFor = useCallback((targetPath: string, kind: 'upload' | 'mkdir' | 'remote') => {
+    setModalPath(targetPath)
+    if (kind === 'upload') setUploadOpen(true)
+    else if (kind === 'mkdir') setNewFolderOpen(true)
+    else setRemoteOpen(true)
+  }, [])
 
-  // Keep active column aligned when navigating to a new route path, and prune
-  // hidden layers that are no longer part of the current hierarchy.
+  // Handle quick actions triggered from the global sidebar "+ 新建 / 上传" FAB.
+  useEffect(() => {
+    if (!pendingFileAction) return
+    openModalFor(activeColumnPath, pendingFileAction)
+    consumeFileAction()
+  }, [pendingFileAction, activeColumnPath, openModalFor, consumeFileAction])
+
   useEffect(() => {
     setActiveColumnPath(path)
     setHiddenPaths((prev) => {
       const inChain = prev.filter((p) => chainPaths.includes(p))
-      // Navigating directly to a previously hidden layer makes it visible again.
       const withoutTarget = inChain.filter((p) => p !== path)
       if (withoutTarget.length === prev.length && withoutTarget.every((p, i) => p === prev[i])) {
         return prev
@@ -235,7 +235,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
     })
   }, [path, chainPaths])
 
-  // Auto-scroll horizontally to bring newly opened nested layers into view.
   useEffect(() => {
     if (isNestedActive && chainPaths.length > prevChainLenRef.current) {
       requestAnimationFrame(() => {
@@ -246,7 +245,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
     prevChainLenRef.current = chainPaths.length
   }, [chainPaths.length, isNestedActive])
 
-  // Track total workspace width for clamping the draggable split divider.
   useEffect(() => {
     const el = workspaceRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
@@ -258,8 +256,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
     return () => observer.disconnect()
   }, [])
 
-  // Observe the outer left files pane width (including any hidden rail) so
-  // auto-collapsing upper layers on narrow space never causes layout oscillation.
   useEffect(() => {
     const el = leftPaneRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
@@ -271,10 +267,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
     return () => observer.disconnect()
   }, [])
 
-  // Effective visible vs hidden layers in the current folder chain.
-  // Combines user-hidden layers with automatic space-saving tucking: when the
-  // left files area is too narrow for all open layers, upper/outer layers move
-  // automatically into the left hidden rail and re-emerge as space widens.
   const effectiveLayers = useMemo(() => {
     if (!isNestedActive) {
       return {
@@ -300,9 +292,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
       if (candidates.length * MIN_COMFORTABLE_COL_PX > usableNow) {
         const maxFit = Math.max(1, Math.floor((leftPaneWidth - HIDDEN_RAIL_PX) / MIN_COMFORTABLE_COL_PX))
         if (candidates.length > maxFit) {
-          // Default to keeping the rightmost (deepest) layers visible and
-          // tucking upper ancestor folders into the left rail; if the user
-          // explicitly focused an earlier layer, keep a window containing it.
           let start = candidates.length - maxFit
           const activeIdx = candidates.indexOf(activeColumnPath)
           if (activeIdx >= 0 && activeIdx < start) {
@@ -374,7 +363,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
     [],
   )
 
-  // Keep the previewed entry fresh if its directory reloads (rename/delete).
   const previewSiblingList = useMemo(() => {
     if (!previewSourcePath) return []
     const all = columnEntries[previewSourcePath] ?? []
@@ -391,7 +379,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
         setPreviewEntry(updated)
       }
     } else {
-      // File was deleted or moved away from its source folder.
       setPreviewEntry(null)
     }
   }, [columnEntries, previewEntry, previewSourcePath])
@@ -419,8 +406,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
   const openEntry = useCallback(
     (entry: Entry, colPath: string) => {
       if (entry.isDir) {
-        // Opening a folder navigates to its path, adding/updating the right
-        // nested column without disturbing any active preview on the right.
         onNavigate(`/files${entry.path}`)
         return
       }
@@ -436,7 +421,7 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
 
       toast(
         list.length === 1
-          ? `已将 "${list[0].name}" 加入上传队列`
+          ? `已将「${list[0].name}」加入上传队列`
           : `已将 ${list.length} 个文件加入上传队列`,
         'info',
       )
@@ -445,7 +430,7 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
         list.map(async (file) => {
           try {
             await uploads.upload(file, targetPath, () => {
-              toast(`"${file.name}" 上传完成`, 'success')
+              toast(`「${file.name}」上传完成`, 'success')
               refreshAll()
             })
           } catch (err) {
@@ -463,8 +448,14 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
   const remove = useCallback(
     async (targets: Entry[]) => {
       if (targets.length === 0) return
-      const names = targets.length === 1 ? `"${targets[0].name}"` : `这 ${targets.length} 项`
-      if (!confirm(`确定删除${names}？Telegram 对应消息将一并删除，无法恢复。`)) return
+      const names = targets.length === 1 ? `「${targets[0].name}」` : `这 ${targets.length} 项`
+      const ok = await confirmDialog({
+        title: `删除${names}？`,
+        description: 'Telegram 存储频道中的对应消息将一并删除，此操作无法恢复。',
+        confirmLabel: '删除',
+        danger: true,
+      })
+      if (!ok) return
       try {
         await api.remove(targets.map((t) => t.path))
         toast(`已删除 ${targets.length} 项`, 'success')
@@ -472,7 +463,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
           setPreviewEntry(null)
         }
         activeSelection?.api.clear()
-        // If a currently open ancestor folder was deleted, navigate safely to its parent.
         const deletedOpenDir = targets.find((t) => t.isDir && (path === t.path || path.startsWith(t.path + '/')))
         if (deletedOpenDir) {
           const parent = deletedOpenDir.path.slice(0, deletedOpenDir.path.lastIndexOf('/')) || '/'
@@ -522,13 +512,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
     setDownloadTarget(entry)
   }, [])
 
-  const openModalFor = useCallback((targetPath: string, kind: 'upload' | 'mkdir' | 'remote') => {
-    setModalPath(targetPath)
-    if (kind === 'upload') setUploadOpen(true)
-    else if (kind === 'mkdir') setNewFolderOpen(true)
-    else setRemoteOpen(true)
-  }, [])
-
   const buildMenu = useCallback(
     (targets: Entry[], colPath: string): MenuItem[] => {
       if (targets.length === 0) {
@@ -536,28 +519,28 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
           {
             id: 'upload',
             label: '上传文件',
-            icon: <Upload size={14} />,
+            icon: <Upload size={15} />,
             onSelect: () => openModalFor(colPath, 'upload'),
             hidden: !canWrite,
           },
           {
             id: 'new-folder',
             label: '新建目录',
-            icon: <FolderPlus size={14} />,
+            icon: <FolderPlus size={15} />,
             onSelect: () => openModalFor(colPath, 'mkdir'),
             hidden: !canMkdir,
           },
           {
             id: 'remote',
             label: '离线下载',
-            icon: <CloudDownload size={14} />,
+            icon: <CloudDownload size={15} />,
             onSelect: () => openModalFor(colPath, 'remote'),
             hidden: !canRemote,
           },
           {
             id: 'refresh',
             label: '刷新',
-            icon: <RefreshCw size={14} />,
+            icon: <RefreshCw size={15} />,
             hint: 'F5',
             separated: true,
             onSelect: refreshAll,
@@ -565,7 +548,7 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
           {
             id: 'select-all',
             label: '全选',
-            icon: <Check size={14} />,
+            icon: <Check size={15} />,
             hint: 'Ctrl+A',
             onSelect: () => activeSelection?.colPath === colPath && activeSelection.api.selectAll(),
           },
@@ -578,8 +561,8 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
       return [
         {
           id: 'open',
-          label: single?.isDir ? '在右侧打开' : '预览',
-          icon: single?.isDir ? <FolderOpen size={14} /> : <Eye size={14} />,
+          label: single?.isDir ? '打开目录' : '预览',
+          icon: single?.isDir ? <FolderOpen size={15} /> : <Eye size={15} />,
           hint: 'Enter',
           onSelect: () => single && openEntry(single, colPath),
           hidden: !single || !canRead,
@@ -587,7 +570,7 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
         {
           id: 'download',
           label: files.length > 1 ? `下载 ${files.length} 个文件` : '下载…',
-          icon: <Download size={14} />,
+          icon: <Download size={15} />,
           onSelect: () => {
             if (files.length === 1) void quickDownload(files[0])
             else files.forEach((file) => void quickDownload(file))
@@ -597,14 +580,14 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
         {
           id: 'copy-link',
           label: '复制直链',
-          icon: <Link2 size={14} />,
+          icon: <Link2 size={15} />,
           onSelect: () => single && void copyLink(single),
           hidden: !single || single.isDir || !canShare,
         },
         {
           id: 'rename',
           label: '重命名',
-          icon: <Pencil size={14} />,
+          icon: <Pencil size={15} />,
           hint: 'F2',
           separated: true,
           onSelect: () => single && setRenaming(single),
@@ -613,34 +596,35 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
         {
           id: 'batch-rename',
           label: `批量重命名 ${targets.length} 项`,
-          icon: <Rows3 size={14} />,
+          icon: <Rows3 size={15} />,
+          separated: true,
           onSelect: () => setBatchRenaming(targets),
           hidden: targets.length < 2 || !canRename,
         },
         {
           id: 'move',
           label: '移动到…',
-          icon: <FolderInput size={14} />,
+          icon: <FolderInput size={15} />,
           onSelect: () => setMoving(targets.map((t) => t.path)),
           hidden: !canMove,
         },
         {
           id: 'copy-path',
           label: '复制路径',
-          icon: <ClipboardCopy size={14} />,
+          icon: <ClipboardCopy size={15} />,
           onSelect: () => void copyPaths(targets),
         },
         {
           id: 'info',
           label: '详细信息',
-          icon: <Info size={14} />,
+          icon: <Info size={15} />,
           onSelect: () => single && openPreview(single, colPath),
           hidden: !single || single.isDir,
         },
         {
           id: 'delete',
           label: targets.length > 1 ? `删除 ${targets.length} 项` : '删除',
-          icon: <Trash2 size={14} />,
+          icon: <Trash2 size={15} />,
           hint: 'Del',
           separated: true,
           danger: true,
@@ -673,24 +657,22 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
 
   const handleEntryContextMenu = useCallback(
     (entry: Entry, colPath: string, targets: Entry[], position: { x: number; y: number }) => {
-      openMenu(
+      openContextMenu(
         position,
         buildMenu(targets, colPath),
         targets.length > 1 ? `已选 ${targets.length} 项` : entry.name,
       )
     },
-    [buildMenu, openMenu],
+    [buildMenu],
   )
 
   const handleEmptyContextMenu = useCallback(
     (colPath: string, position: { x: number; y: number }) => {
-      openMenu(position, buildMenu([], colPath), colPath)
+      openContextMenu(position, buildMenu([], colPath), colPath === '/' ? '全部文件' : colPath)
     },
-    [buildMenu, openMenu],
+    [buildMenu],
   )
 
-  // File-browser keyboard shortcuts scoped to the active column (never fires
-  // while typing in inputs, modals, or while interacting inside PreviewPane).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
@@ -718,7 +700,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
         let nextIdx = currentIdx < 0 ? (delta > 0 ? 0 : entries.length - 1) : currentIdx + delta
         nextIdx = Math.max(0, Math.min(entries.length - 1, nextIdx))
         sel.api.moveCursor(delta, e.shiftKey)
-        // Follow cursor in right preview pane when preview is already open.
         if (previewOpen && !e.shiftKey && entries[nextIdx] && !entries[nextIdx].isDir) {
           openPreview(entries[nextIdx], sel.colPath)
         }
@@ -844,62 +825,54 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
     }
   }
 
-  // Compute clamped pixel width for the right preview pane in split mode.
   const showSplitPreview = previewOpen && isWide && !previewMaximized
   const clampedPreviewPx = useMemo(() => {
-    if (!containerWidth) return 480
+    if (!containerWidth) return 440
     const maxPreview = Math.max(MIN_PREVIEW_PX, containerWidth - MIN_FILES_PX)
     const desired = Math.round(containerWidth * previewRatio)
     return Math.max(MIN_PREVIEW_PX, Math.min(maxPreview, desired))
   }, [containerWidth, previewRatio])
 
-  // Draggable vertical splitter between left file area and right preview pane.
-  const handleSplitterPointerDown = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0) return
-      const host = workspaceRef.current
-      if (!host) return
-      e.preventDefault()
-      e.currentTarget.setPointerCapture(e.pointerId)
-      setResizingSplit(true)
+  const handleSplitterPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    const host = workspaceRef.current
+    if (!host) return
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    setResizingSplit(true)
 
-      const updateRatio = (clientX: number) => {
-        const rect = host.getBoundingClientRect()
-        if (rect.width <= 0) return
-        const rawPreviewPx = rect.right - clientX
+    const updateRatio = (clientX: number) => {
+      const rect = host.getBoundingClientRect()
+      if (rect.width <= 0) return
+      const rawPreviewPx = rect.right - clientX
+      const maxPreview = Math.max(MIN_PREVIEW_PX, rect.width - MIN_FILES_PX)
+      const clamped = Math.max(MIN_PREVIEW_PX, Math.min(maxPreview, rawPreviewPx))
+      setPreviewRatio(clamped / rect.width)
+    }
+
+    const onMove = (moveEvent: PointerEvent) => updateRatio(moveEvent.clientX)
+    const onUp = (upEvent: PointerEvent) => {
+      setResizingSplit(false)
+      const rect = host.getBoundingClientRect()
+      if (rect.width > 0) {
+        const rawPreviewPx = rect.right - upEvent.clientX
         const maxPreview = Math.max(MIN_PREVIEW_PX, rect.width - MIN_FILES_PX)
         const clamped = Math.max(MIN_PREVIEW_PX, Math.min(maxPreview, rawPreviewPx))
-        const ratio = clamped / rect.width
-        setPreviewRatio(ratio)
-      }
-
-      const onMove = (moveEvent: PointerEvent) => {
-        updateRatio(moveEvent.clientX)
-      }
-      const onUp = (upEvent: PointerEvent) => {
-        setResizingSplit(false)
-        const rect = host.getBoundingClientRect()
-        if (rect.width > 0) {
-          const rawPreviewPx = rect.right - upEvent.clientX
-          const maxPreview = Math.max(MIN_PREVIEW_PX, rect.width - MIN_FILES_PX)
-          const clamped = Math.max(MIN_PREVIEW_PX, Math.min(maxPreview, rawPreviewPx))
-          try {
-            localStorage.setItem('tdrive.previewRatio', String(clamped / rect.width))
-          } catch {
-            /* ignore */
-          }
+        try {
+          localStorage.setItem('tdrive.previewRatio', String(clamped / rect.width))
+        } catch {
+          /* ignore */
         }
-        window.removeEventListener('pointermove', onMove)
-        window.removeEventListener('pointerup', onUp)
-        window.removeEventListener('pointercancel', onUp)
       }
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
 
-      window.addEventListener('pointermove', onMove)
-      window.addEventListener('pointerup', onUp)
-      window.addEventListener('pointercancel', onUp)
-    },
-    [],
-  )
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }, [])
 
   const resetSplitRatio = useCallback(() => {
     setPreviewRatio(DEFAULT_PREVIEW_RATIO)
@@ -918,13 +891,9 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
   return (
     <div
       ref={workspaceRef}
-      className={clsx('flex h-full min-h-0 min-w-0 overflow-hidden', resizingSplit && 'select-none cursor-col-resize')}
+      className={clsx('flex h-full min-h-0 min-w-0 overflow-hidden', resizingSplit && 'cursor-col-resize select-none')}
     >
-      {/* Left Pane: Toolbar + Optional Left Hidden Layers Rail + Nested Folder Columns */}
-      <div
-        ref={leftPaneRef}
-        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-      >
+      <div ref={leftPaneRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Toolbar
           breadcrumbs={breadcrumbs}
           hiddenSet={new Set(effectiveLayers.hidden)}
@@ -969,10 +938,7 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
             />
           )}
 
-          <div
-            ref={columnsScrollRef}
-            className="flex min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden"
-          >
+          <div ref={columnsScrollRef} className="flex min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
             {effectiveLayers.visible.map((colPath) => {
               const depth = chainPaths.indexOf(colPath)
               const openedChildPath =
@@ -1018,7 +984,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
           </div>
         </div>
 
-        {/* Confined inside the left files workspace so it never overlaps the right preview pane's controls. */}
         {currentSelCount > 0 && activeSelection && (
           <SelectionBar
             count={currentSelCount}
@@ -1043,7 +1008,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
         )}
       </div>
 
-      {/* Draggable vertical splitter between Files and Preview */}
       {showSplitPreview && (
         <div
           role="separator"
@@ -1065,28 +1029,27 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
               resetSplitRatio()
             }
           }}
-          className="group/split relative z-20 flex w-2.5 shrink-0 cursor-col-resize items-center justify-center touch-none bg-transparent"
+          className="group/split relative z-20 flex w-2.5 shrink-0 cursor-col-resize items-center justify-center touch-none bg-[var(--surface)]"
         >
           <div
             className={clsx(
               'h-full w-px transition-colors',
               resizingSplit
-                ? 'bg-[var(--color-clay)]'
-                : 'bg-[var(--line)] group-hover/split:bg-[var(--color-clay)]',
+                ? 'bg-[var(--primary)]'
+                : 'bg-[var(--line)] group-hover/split:bg-[var(--primary)]',
             )}
           />
           <div
             className={clsx(
-              'pointer-events-none absolute h-10 w-1 rounded-full transition-colors',
+              'pointer-events-none absolute h-9 w-[3px] rounded-full transition-colors',
               resizingSplit
-                ? 'bg-[var(--color-clay)]'
-                : 'bg-[var(--line-strong)] group-hover/split:bg-[var(--color-clay)]',
+                ? 'bg-[var(--primary)]'
+                : 'bg-[var(--line-strong)] group-hover/split:bg-[var(--primary)]',
             )}
           />
         </div>
       )}
 
-      {/* Right Pane: Side-by-side Preview (or Fullscreen/Mobile Overlay) */}
       {previewOpen && (
         <div
           style={showSplitPreview ? { width: `${clampedPreviewPx}px` } : undefined}
@@ -1110,8 +1073,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
           />
         </div>
       )}
-
-      <ContextMenu state={menu} onClose={closeMenu} />
 
       <DownloadDialog entry={downloadTarget} onClose={() => setDownloadTarget(null)} />
 
@@ -1151,11 +1112,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
   )
 }
 
-/**
- * Compact left vertical rail that holds both manually hidden and automatically
- * tucked (space-constrained) folder layers so users can inspect or restore any
- * layer in one click.
- */
 function HiddenLayersRail({
   hiddenPaths,
   autoHiddenSet,
@@ -1174,7 +1130,7 @@ function HiddenLayersRail({
   return (
     <aside
       aria-label="已隐藏目录层"
-      className="flex w-11 shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-r border-[var(--line)] bg-[var(--sunk)]/70 px-1 py-2"
+      className="flex w-11 shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-r border-[var(--line)] bg-[var(--sunk)]/65 px-1 py-2"
     >
       {manualHiddenCount > 1 && (
         <button
@@ -1182,7 +1138,7 @@ function HiddenLayersRail({
           onClick={onUnhideAll}
           title={`展开全部 ${manualHiddenCount} 个手动隐藏层`}
           aria-label="展开全部已隐藏层"
-          className="flex w-8 shrink-0 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-control)] border border-[var(--line)] bg-[var(--surface)] py-1.5 text-[10px] font-medium text-[var(--color-clay)] transition-colors hover:border-[var(--color-clay)] hover:bg-[var(--clay-soft)]"
+          className="flex w-8 shrink-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] py-1.5 text-[10px] font-medium text-[var(--primary)] transition-colors hover:border-[var(--primary)] hover:bg-[var(--selected-soft)]"
         >
           <ChevronsRight size={13} />
           <span className="tabular-nums">{manualHiddenCount}</span>
@@ -1200,12 +1156,12 @@ function HiddenLayersRail({
             onClick={() => onUnhide(colPath)}
             title={
               isAuto
-                ? `空间不足自动收起第 ${depth} 层：${colPath === '/' ? '全部文件' : colPath}（点击切换显示）`
+                ? `空间不足自动收起第 ${depth} 层：${colPath === '/' ? '全部文件' : colPath}`
                 : `点击显示第 ${depth} 层：${colPath === '/' ? '全部文件' : colPath}`
             }
             aria-label={`显示已隐藏目录层 ${label}`}
             className={clsx(
-              'group/tab flex w-8 shrink-0 cursor-pointer flex-col items-center gap-1.5 rounded-[var(--radius-control)] border px-1 py-2 text-[var(--muted)] transition-colors hover:border-[var(--color-clay)] hover:bg-[var(--clay-soft)] hover:text-[var(--ink)]',
+              'group/tab flex w-8 shrink-0 cursor-pointer flex-col items-center gap-1.5 rounded-lg border px-1 py-2 text-[var(--muted)] transition-colors hover:border-[var(--primary)] hover:bg-[var(--selected-soft)] hover:text-[var(--ink)]',
               isAuto
                 ? 'border-dashed border-[var(--line-strong)] bg-[var(--surface)]/80'
                 : 'border-[var(--line)] bg-[var(--surface)]',
@@ -1213,7 +1169,7 @@ function HiddenLayersRail({
           >
             <PanelLeftOpen
               size={12}
-              className="shrink-0 text-[var(--faint)] transition-colors group-hover/tab:text-[var(--color-clay)]"
+              className="shrink-0 text-[var(--faint)] transition-colors group-hover/tab:text-[var(--primary)]"
             />
             <span className="text-[10px] font-medium tabular-nums text-[var(--faint)]">L{depth}</span>
             <span
@@ -1276,215 +1232,177 @@ function Toolbar({
   canMkdir: boolean
   canRemote: boolean
 }) {
-  return (
-    <div className="sticky top-0 z-20 shrink-0 border-b border-[var(--line)] bg-[var(--bg)]/85 px-2.5 py-2 backdrop-blur sm:px-3.5">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <nav className="flex min-w-[7rem] flex-1 items-center gap-0.5 overflow-x-auto text-sm">
-          {breadcrumbs.map((crumb, i) => {
-            const isHidden = hiddenSet.has(crumb.path)
-            return (
-              <span key={crumb.path} className="flex shrink-0 items-center gap-0.5">
-                {i > 0 && <ChevronRight size={13} className="text-[var(--faint)]" />}
-                <button
-                  onClick={() => onNavigate(crumb.path)}
-                  title={isHidden ? '此层已隐藏，点击恢复并定位' : crumb.path}
-                  className={clsx(
-                    'flex items-center gap-1 rounded px-1.5 py-1 transition-colors hover:bg-[var(--sunk)]',
-                    i === breadcrumbs.length - 1
-                      ? 'font-medium text-[var(--ink)]'
-                      : isHidden
-                        ? 'text-[var(--faint)] underline decoration-dashed underline-offset-4'
-                        : 'text-[var(--muted)]',
-                  )}
-                >
-                  {i === 0 ? <Home size={14} /> : crumb.name}
-                </button>
-              </span>
+  const openSortMenu = (anchor: HTMLElement) => {
+    const fields: { id: SortField; label: string }[] = [
+      { id: 'name', label: '名称' },
+      { id: 'size', label: '大小' },
+      { id: 'time', label: '修改时间' },
+    ]
+    openAnchorMenu(
+      anchor,
+      fields.map((f) => ({
+        id: `sort-${f.id}`,
+        label: f.label,
+        active: sortField === f.id,
+        hint:
+          sortField === f.id ? (
+            sortOrder === 'asc' ? (
+              <ArrowUp size={13} className="text-[var(--primary)]" />
+            ) : (
+              <ArrowDown size={13} className="text-[var(--primary)]" />
             )
-          })}
-        </nav>
-
-        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
-          <SortMenu sortField={sortField} sortOrder={sortOrder} onSort={onSort} />
-
-          <div className="flex items-center rounded-[var(--radius-control)] border border-[var(--line)] p-0.5">
-            <button
-              onClick={() => setView('list')}
-              aria-label="列表视图"
-              title={`将当前层「${activeLayerName}」切换为列表视图`}
-              className={clsx(
-                'rounded-md p-1.5 transition-colors',
-                view === 'list' ? 'bg-[var(--sunk)] text-[var(--ink)]' : 'text-[var(--faint)]',
-              )}
-            >
-              <List size={14} />
-            </button>
-            <button
-              onClick={() => setView('grid')}
-              aria-label="九宫格缩略图视图"
-              title={`将当前层「${activeLayerName}」切换为九宫格缩略图视图`}
-              className={clsx(
-                'rounded-md p-1.5 transition-colors',
-                view === 'grid' ? 'bg-[var(--sunk)] text-[var(--ink)]' : 'text-[var(--faint)]',
-              )}
-            >
-              <LayoutGrid size={14} />
-            </button>
-          </div>
-
-          {showThumbSize && (
-            <div
-              className="flex items-center gap-1 rounded-[var(--radius-control)] border border-[var(--line)] px-1.5 py-1"
-              title={`缩略图尺寸：${thumbSize}px（拖动滑块或点击加减实时调整）`}
-            >
-              <button
-                type="button"
-                aria-label="缩小缩略图"
-                onClick={() => onThumbSizeChange(thumbSize - 20)}
-                disabled={thumbSize <= THUMB_MIN_PX}
-                className="rounded p-0.5 text-[var(--muted)] transition-colors hover:bg-[var(--sunk)] hover:text-[var(--ink)] disabled:opacity-35"
-              >
-                <Minus size={12} />
-              </button>
-              <input
-                type="range"
-                aria-label="调整缩略图大小"
-                min={THUMB_MIN_PX}
-                max={THUMB_MAX_PX}
-                step={8}
-                value={thumbSize}
-                onChange={(e) => onThumbSizeChange(Number(e.target.value))}
-                className="h-1 w-16 cursor-pointer appearance-none rounded-full bg-[var(--sunk)] accent-[var(--color-clay)] sm:w-20"
-              />
-              <button
-                type="button"
-                aria-label="放大缩略图"
-                onClick={() => onThumbSizeChange(thumbSize + 20)}
-                disabled={thumbSize >= THUMB_MAX_PX}
-                className="rounded p-0.5 text-[var(--muted)] transition-colors hover:bg-[var(--sunk)] hover:text-[var(--ink)] disabled:opacity-35"
-              >
-                <Plus size={12} />
-              </button>
-              <span className="hidden w-9 text-right text-[10px] tabular-nums text-[var(--faint)] sm:inline">
-                {thumbSize}px
-              </span>
-            </div>
-          )}
-
-          <IconButton
-            label={nestedEnabled ? '多层分栏嵌套（已开启）' : '多层分栏嵌套（已关闭）'}
-            onClick={onToggleNested}
-            className={clsx(
-              'hidden !p-1.5 md:inline-flex',
-              nestedEnabled && 'bg-[var(--sunk)] !text-[var(--ink)]',
-            )}
-          >
-            <Columns3 size={15} />
-          </IconButton>
-
-          <IconButton
-            label={previewOpen ? '关闭右侧预览栏' : '打开右侧预览栏'}
-            onClick={onTogglePreview}
-            className={clsx(
-              'hidden !p-1.5 md:inline-flex',
-              previewOpen && 'bg-[var(--clay-soft)] !text-[var(--color-clay)]',
-            )}
-          >
-            <PanelRight size={15} />
-          </IconButton>
-
-          {canMkdir && (
-            <IconButton label="新建目录" onClick={onNewFolder} className="!p-1.5">
-              <FolderPlus size={15} />
-            </IconButton>
-          )}
-          {canRemote && (
-            <IconButton label="离线下载" onClick={onRemote} className="!p-1.5">
-              <CloudDownload size={15} />
-            </IconButton>
-          )}
-          {canUpload && (
-            <Button
-              variant="primary"
-              icon={<Upload size={14} />}
-              onClick={onUpload}
-              className="!px-2.5 !py-1.5 text-xs"
-            >
-              <span>上传</span>
-            </Button>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function SortMenu({
-  sortField,
-  sortOrder,
-  onSort,
-}: {
-  sortField: SortField
-  sortOrder: SortOrder
-  onSort: (field: SortField) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const handleClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false)
-    }
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('mousedown', handleClick)
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', handleClick)
-      document.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [open])
-
-  const fields: { id: SortField; label: string }[] = [
-    { id: 'name', label: '名称' },
-    { id: 'size', label: '大小' },
-    { id: 'time', label: '修改时间' },
-  ]
+          ) : undefined,
+        onSelect: () => onSort(f.id),
+      })),
+      { title: '排序方式', align: 'right' },
+    )
+  }
 
   return (
-    <div className="relative" ref={menuRef}>
-      <IconButton
-        label="排序方式"
-        onClick={() => setOpen((prev) => !prev)}
-        className={clsx(open && 'bg-[var(--sunk)]')}
-      >
-        <ArrowUpDown size={15} />
-      </IconButton>
+    <div className="sticky top-0 z-20 flex min-h-[56px] shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-[var(--line)] bg-[var(--surface)] px-3 py-2 sm:px-4">
+      <nav className="flex min-w-[7rem] flex-1 items-center gap-0.5 overflow-x-auto text-sm">
+        {breadcrumbs.map((crumb, i) => {
+          const isHidden = hiddenSet.has(crumb.path)
+          const isLast = i === breadcrumbs.length - 1
+          return (
+            <span key={crumb.path} className="flex shrink-0 items-center gap-0.5">
+              {i > 0 && <ChevronRight size={15} className="text-[var(--faint)]" />}
+              <button
+                type="button"
+                onClick={() => onNavigate(crumb.path)}
+                title={isHidden ? '此层已隐藏，点击恢复并定位' : crumb.path}
+                className={clsx(
+                  'flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5 transition-colors hover:bg-[var(--hover)]',
+                  isLast
+                    ? 'text-[15px] font-medium text-[var(--ink)]'
+                    : isHidden
+                      ? 'text-[var(--faint)] underline decoration-dashed underline-offset-4'
+                      : 'text-[var(--muted)]',
+                )}
+              >
+                {i === 0 ? '全部文件' : crumb.name}
+              </button>
+            </span>
+          )
+        })}
+      </nav>
 
-      {open && (
-        <div className="surface absolute right-0 top-full z-40 mt-1 w-40 p-1 shadow-lg fade-in">
-          <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--faint)]">排序方式</div>
-          {fields.map((f) => (
+      <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
+        {showThumbSize && (
+          <div
+            className="flex h-8.5 items-center gap-1.5 rounded-full border border-[var(--line)] bg-[var(--sunk)] px-2.5"
+            title={`缩略图尺寸：${thumbSize}px`}
+          >
             <button
-              key={f.id}
-              onClick={() => {
-                onSort(f.id)
-                setOpen(false)
-              }}
-              className="row w-full !justify-between rounded px-2.5 py-1.5 text-xs text-[var(--ink)] hover:bg-[var(--sunk)]"
+              type="button"
+              aria-label="缩小缩略图"
+              onClick={() => onThumbSizeChange(thumbSize - 24)}
+              disabled={thumbSize <= THUMB_MIN_PX}
+              className="cursor-pointer rounded-full p-0.5 text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--ink)] disabled:opacity-35"
             >
-              <span>{f.label}</span>
-              {sortField === f.id && (
-                <span className="flex items-center gap-1 text-[var(--color-clay)]">
-                  {sortOrder === 'asc' ? <ArrowUp size={13} /> : <ArrowDown size={13} />}
-                </span>
-              )}
+              <Minus size={12} />
             </button>
-          ))}
+            <input
+              type="range"
+              aria-label="调整缩略图大小"
+              min={THUMB_MIN_PX}
+              max={THUMB_MAX_PX}
+              step={8}
+              value={thumbSize}
+              onChange={(e) => onThumbSizeChange(Number(e.target.value))}
+              className="m3-range w-16 sm:w-20"
+            />
+            <button
+              type="button"
+              aria-label="放大缩略图"
+              onClick={() => onThumbSizeChange(thumbSize + 24)}
+              disabled={thumbSize >= THUMB_MAX_PX}
+              className="cursor-pointer rounded-full p-0.5 text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--ink)] disabled:opacity-35"
+            >
+              <Plus size={12} />
+            </button>
+            <span className="hidden w-9 text-right text-[11px] tabular-nums text-[var(--faint)] sm:inline">
+              {thumbSize}px
+            </span>
+          </div>
+        )}
+
+        <IconButton label="排序方式" onClick={(e) => openSortMenu(e.currentTarget)}>
+          <ArrowUpDown size={16} />
+        </IconButton>
+
+        {/* Material 3 Segmented View Toggle */}
+        <div className="flex h-8.5 items-center overflow-hidden rounded-full border border-[var(--line-strong)]">
+          <button
+            type="button"
+            onClick={() => setView('list')}
+            aria-label="列表视图"
+            title={`将当前层「${activeLayerName}」切换为列表视图`}
+            className={clsx(
+              'flex h-full cursor-pointer items-center gap-1.5 px-3 transition-colors',
+              view === 'list'
+                ? 'bg-[var(--nav-active)] text-[var(--on-nav-active)]'
+                : 'text-[var(--muted)] hover:bg-[var(--sunk)]',
+            )}
+          >
+            {view === 'list' && <Check size={13} strokeWidth={2.5} />}
+            <List size={15} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setView('grid')}
+            aria-label="九宫格缩略图视图"
+            title={`将当前层「${activeLayerName}」切换为九宫格缩略图视图`}
+            className={clsx(
+              'flex h-full cursor-pointer items-center gap-1.5 border-l border-[var(--line-strong)] px-3 transition-colors',
+              view === 'grid'
+                ? 'bg-[var(--nav-active)] text-[var(--on-nav-active)]'
+                : 'text-[var(--muted)] hover:bg-[var(--sunk)]',
+            )}
+          >
+            {view === 'grid' && <Check size={13} strokeWidth={2.5} />}
+            <LayoutGrid size={15} />
+          </button>
         </div>
-      )}
+
+        <IconButton
+          label={nestedEnabled ? '多层分栏嵌套（已开启）' : '多层分栏嵌套（已关闭）'}
+          active={nestedEnabled}
+          onClick={onToggleNested}
+          className="hidden md:inline-flex"
+        >
+          <Columns3 size={16} />
+        </IconButton>
+
+        <IconButton
+          label={previewOpen ? '关闭右侧预览栏' : '打开右侧预览栏'}
+          active={previewOpen}
+          onClick={onTogglePreview}
+          className="hidden md:inline-flex"
+        >
+          <PanelRight size={16} />
+        </IconButton>
+
+        {(canMkdir || canRemote || canUpload) && (
+          <div className="mx-0.5 hidden h-5 w-px bg-[var(--line)] sm:block" />
+        )}
+
+        {canMkdir && (
+          <IconButton label="新建目录" onClick={onNewFolder}>
+            <FolderPlus size={16} />
+          </IconButton>
+        )}
+        {canRemote && (
+          <IconButton label="离线下载" onClick={onRemote}>
+            <CloudDownload size={16} />
+          </IconButton>
+        )}
+        {canUpload && (
+          <Button variant="primary" size="sm" icon={<Upload size={14} />} onClick={onUpload}>
+            上传
+          </Button>
+        )}
+      </div>
     </div>
   )
 }
@@ -1522,50 +1440,51 @@ function SelectionBar({
 }) {
   const files = entries.filter((e) => !e.isDir)
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center px-3 md:bottom-4">
-      <div className="pointer-events-auto flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[var(--line-strong)] bg-[var(--surface)]/95 px-3 py-1.5 shadow-lg backdrop-blur-md rise-in">
-        <span className="mr-1 shrink-0 text-xs font-medium text-[var(--ink)]">已选 {count} 项</span>
-        <div className="h-4 w-px shrink-0 bg-[var(--line)]" />
-        <button onClick={onSelectAll} className="btn btn-ghost !px-2 !py-1 text-xs">
+    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-3">
+      <div
+        style={{ boxShadow: 'var(--elev-2)' }}
+        className="rise-in pointer-events-auto flex h-11.5 w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[var(--line-strong)] bg-[var(--surface-elevated)] pl-4 pr-2"
+      >
+        <span className="mr-1 shrink-0 text-[13px] font-medium text-[var(--primary)]">
+          已选 {count} 项
+        </span>
+        <div className="mx-1 h-5 w-px shrink-0 bg-[var(--line)]" />
+        <button type="button" onClick={onSelectAll} className="btn btn-ghost !h-8 !px-3 text-[13px]">
           {allSelected ? '取消全选' : '全选'}
         </button>
         {canRename && count === 1 && (
-          <button onClick={onRename} className="btn btn-ghost !px-2 !py-1 text-xs" title="重命名">
-            <Pencil size={13} className="text-[var(--muted)]" />
+          <button type="button" onClick={onRename} className="btn btn-ghost !h-8 !px-3 text-[13px]" title="重命名">
+            <Pencil size={14} />
             <span className="hidden lg:inline">重命名</span>
           </button>
         )}
         {canRename && count > 1 && (
-          <button onClick={onBatchRename} className="btn btn-ghost !px-2 !py-1 text-xs" title="批量重命名">
-            <Rows3 size={13} className="text-[var(--muted)]" />
+          <button type="button" onClick={onBatchRename} className="btn btn-ghost !h-8 !px-3 text-[13px]" title="批量重命名">
+            <Rows3 size={14} />
             <span className="hidden lg:inline">批量重命名</span>
           </button>
         )}
         {canMove && (
-          <button onClick={onMove} className="btn btn-ghost !px-2 !py-1 text-xs" title="移动到…">
-            <FolderInput size={13} className="text-[var(--muted)]" />
+          <button type="button" onClick={onMove} className="btn btn-ghost !h-8 !px-3 text-[13px]" title="移动到…">
+            <FolderInput size={14} />
             <span className="hidden lg:inline">移动</span>
           </button>
         )}
         {canDownload && files.length > 0 && (
-          <button onClick={onDownload} className="btn btn-ghost !px-2 !py-1 text-xs" title="下载">
-            <Download size={13} className="text-[var(--muted)]" />
+          <button type="button" onClick={onDownload} className="btn btn-ghost !h-8 !px-3 text-[13px]" title="下载">
+            <Download size={14} />
             <span className="hidden lg:inline">下载</span>
           </button>
         )}
         {canDelete && (
-          <button onClick={onDelete} className="btn btn-danger !px-2 !py-1 text-xs" title="删除">
-            <Trash2 size={13} />
+          <button type="button" onClick={onDelete} className="btn btn-danger !h-8 !px-3 text-[13px]" title="删除">
+            <Trash2 size={14} />
             <span className="hidden lg:inline">删除</span>
           </button>
         )}
-        <div className="h-4 w-px shrink-0 bg-[var(--line)]" />
-        <IconButton
-          label="取消选择"
-          onClick={onClear}
-          className="!p-1 text-[var(--faint)] hover:text-[var(--ink)]"
-        >
-          <X size={14} />
+        <div className="mx-1 h-5 w-px shrink-0 bg-[var(--line)]" />
+        <IconButton label="取消选择" onClick={onClear} className="!size-7.5">
+          <X size={15} />
         </IconButton>
       </div>
     </div>
@@ -1614,17 +1533,17 @@ function NewFolderModal({
       open={open}
       onClose={onClose}
       title="新建目录"
-      description={`在 ${parent} 中创建目录。目录信息将以标签形式记录至 Telegram 存储频道，支持通过重建索引恢复。`}
+      description={`在 ${parent} 中创建目录，目录标签将自动同步至 Telegram 频道。`}
       footer={
         <>
-          <Button onClick={onClose}>取消</Button>
+          <Button variant="ghost" onClick={onClose}>取消</Button>
           <Button variant="primary" loading={busy} onClick={() => void submit()}>
             创建
           </Button>
         </>
       }
     >
-      <Field label="名称" error={error ?? undefined}>
+      <Field label="目录名称" error={error ?? undefined}>
         <Input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -1677,10 +1596,10 @@ function RenameModal({
       open={entry !== null}
       onClose={onClose}
       title="重命名"
-      description="Telegram 对应分卷消息的标题将同步更新。"
+      description="Telegram 对应分卷消息标题将同步更新。"
       footer={
         <>
-          <Button onClick={onClose}>取消</Button>
+          <Button variant="ghost" onClick={onClose}>取消</Button>
           <Button variant="primary" loading={busy} onClick={() => void submit()}>
             保存
           </Button>
@@ -1821,33 +1740,35 @@ function UploadModal({
       open={open}
       onClose={onClose}
       title="上传文件"
-      description={`上传到 ${destinationPath}`}
+      description={`目标目录：${destinationPath}`}
       width="max-w-2xl"
       footer={
         <>
-          <Button onClick={onClose}>取消</Button>
-          <Button
-            variant="primary"
-            loading={localBusy}
-            disabled={!localEnabled || selectedCount === 0}
-            onClick={() => void startLocalUploads()}
-          >
-            上传所选 {selectedCount} 个 VPS 文件
-          </Button>
+          <Button variant="ghost" onClick={onClose}>取消</Button>
+          {localEnabled && (
+            <Button
+              variant="primary"
+              loading={localBusy}
+              disabled={selectedCount === 0}
+              onClick={() => void startLocalUploads()}
+            >
+              上传所选 {selectedCount} 个 VPS 文件
+            </Button>
+          )}
         </>
       }
     >
       <div className="space-y-5">
         <section>
           <div className="mb-2 flex items-center gap-2">
-            <Upload size={15} className="text-[var(--color-clay)]" />
+            <Upload size={15} className="text-[var(--primary)]" />
             <h3 className="text-sm font-medium">从浏览器上传</h3>
           </div>
-          <div className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-dashed border-[var(--line-strong)] bg-[var(--sunk)]/45 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 rounded-2xl border border-dashed border-[var(--line-strong)] bg-[var(--sunk)] p-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs leading-relaxed text-[var(--muted)]">
               选择当前设备中的文件，由浏览器分片上传至 TDrive。
             </p>
-            <Button variant="outline" onClick={() => browserInput.current?.click()}>
+            <Button variant="tonal" size="sm" onClick={() => browserInput.current?.click()}>
               选择文件
             </Button>
             <input
@@ -1868,25 +1789,26 @@ function UploadModal({
 
         <section className="border-t border-[var(--line)] pt-5">
           <div className="mb-2 flex items-center gap-2">
-            <FolderOpen size={15} className="text-[var(--color-clay)]" />
+            <FolderOpen size={15} className="text-[var(--primary)]" />
             <div>
               <h3 className="text-sm font-medium">VPS 本地文件</h3>
-              <p className="text-xs text-[var(--muted)]">服务器直接读取挂载路径，不占用浏览器带宽与本地连接。</p>
+              <p className="text-xs text-[var(--muted)]">服务器直接读取挂载路径，不占用浏览器带宽。</p>
             </div>
           </div>
 
           {!localEnabled ? (
-            <p className="rounded-[var(--radius-card)] bg-[var(--sunk)] p-4 text-xs leading-relaxed text-[var(--muted)]">
-              未配置 VPS 挂载目录或当前账号无此权限。管理员可在「设置 → 存储与暂存」中配置挂载路径（Docker
-              默认路径通常为 <span className="mx-1 font-[family-name:var(--font-mono)]">/vps</span>）。
+            <p className="rounded-xl bg-[var(--sunk)] p-4 text-xs leading-relaxed text-[var(--muted)]">
+              未配置 VPS 挂载目录或当前账号无此权限。管理员可在「设置 → 存储与传输」中配置挂载路径（Docker 默认通常为{' '}
+              <span className="font-[family-name:var(--font-mono)]">/vps</span>）。
             </p>
           ) : (
-            <div className="rounded-[var(--radius-card)] border border-[var(--line)]">
-              <div className="flex items-center gap-1 overflow-x-auto border-b border-[var(--line)] px-2 py-1.5">
+            <div className="overflow-hidden rounded-xl border border-[var(--line)]">
+              <div className="flex items-center gap-1 overflow-x-auto border-b border-[var(--line)] bg-[var(--sunk)] px-2 py-1.5">
                 <IconButton
                   label="返回上一级"
                   disabled={localPath === '/'}
                   onClick={() => void browse(parentPath)}
+                  className="!size-7"
                 >
                   <ChevronLeft size={15} />
                 </IconButton>
@@ -1894,8 +1816,9 @@ function UploadModal({
                   <span key={crumb.path} className="flex shrink-0 items-center gap-0.5">
                     {index > 0 && <ChevronRight size={12} className="text-[var(--faint)]" />}
                     <button
+                      type="button"
                       className={clsx(
-                        'rounded px-1.5 py-1 text-xs transition-colors hover:bg-[var(--sunk)]',
+                        'cursor-pointer rounded-full px-2 py-0.5 text-xs transition-colors hover:bg-[var(--hover)]',
                         index === listing.breadcrumbs.length - 1
                           ? 'font-medium text-[var(--ink)]'
                           : 'text-[var(--muted)]',
@@ -1933,7 +1856,7 @@ function UploadModal({
                       key={entry.path}
                       role="button"
                       tabIndex={0}
-                      className="row w-full cursor-pointer !justify-between text-left data-[selected=true]:bg-[var(--clay-soft)]"
+                      className="row w-full cursor-pointer !justify-between text-left"
                       data-selected={selected.has(entry.path)}
                       onClick={() => toggle(entry)}
                       onKeyDown={(event) => {
@@ -1944,7 +1867,7 @@ function UploadModal({
                       }}
                     >
                       {entry.isDir ? (
-                        <ChevronRight size={14} className="ml-2.5 mr-1.5 shrink-0 text-[var(--faint)]" />
+                        <ChevronRight size={14} className="ml-2 mr-1 shrink-0 text-[var(--faint)]" />
                       ) : (
                         <Checkbox
                           checked={selected.has(entry.path)}
@@ -1953,7 +1876,7 @@ function UploadModal({
                         />
                       )}
                       <span className="flex min-w-0 flex-1 items-center gap-2">
-                        <EntryIcon name={entry.name} isDir={entry.isDir} size={16} />
+                        <EntryIcon name={entry.name} isDir={entry.isDir} size={17} />
                         <span className="truncate text-sm">{entry.name}</span>
                       </span>
                       <span className="shrink-0 text-xs tabular-nums text-[var(--muted)]">
@@ -2018,7 +1941,7 @@ function RemoteModal({
       description={`由服务器直接抓取文件并存入 ${path}，不占用浏览器带宽。`}
       footer={
         <>
-          <Button onClick={onClose}>取消</Button>
+          <Button variant="ghost" onClick={onClose}>取消</Button>
           <Button variant="primary" loading={busy} onClick={() => void submit()}>
             开始下载
           </Button>

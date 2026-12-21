@@ -10,16 +10,18 @@ import {
   type SelectHTMLAttributes,
 } from 'react'
 
-type Variant = 'primary' | 'outline' | 'ghost' | 'danger'
+type Variant = 'primary' | 'tonal' | 'outline' | 'ghost' | 'danger' | 'danger-solid'
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant
+  size?: 'sm' | 'md'
   loading?: boolean
   icon?: ReactNode
 }
 
 export function Button({
   variant = 'outline',
+  size = 'md',
   loading,
   icon,
   className,
@@ -29,7 +31,12 @@ export function Button({
 }: ButtonProps) {
   return (
     <button
-      className={clsx('btn', `btn-${variant}`, className)}
+      className={clsx(
+        'btn',
+        `btn-${variant}`,
+        size === 'sm' && '!h-8 !px-3.5 text-[13px]',
+        className,
+      )}
       disabled={disabled || loading}
       {...rest}
     >
@@ -39,15 +46,23 @@ export function Button({
   )
 }
 
-/** IconButton is the square, label-free variant used in dense toolbars. */
+/** Circular Material 3 icon button used in toolbars and rows. */
 export function IconButton({
   className,
   label,
+  active,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; active?: boolean }) {
   return (
     <button
-      className={clsx('btn btn-ghost !px-2 !py-2', className)}
+      type="button"
+      className={clsx(
+        'inline-flex size-8.5 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+        active
+          ? 'bg-[var(--nav-active)] text-[var(--on-nav-active)]'
+          : 'text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]',
+        className,
+      )}
       aria-label={label}
       title={label}
       {...rest}
@@ -59,8 +74,6 @@ export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputEleme
   return <input className={clsx('input', className)} {...rest} />
 }
 
-/** Select wraps a native <select>, which is the right control on a phone and
- *  needs no keyboard handling of its own. */
 export function Select({
   className,
   children,
@@ -73,24 +86,69 @@ export function Select({
   )
 }
 
-/**
- * Switch is the on/off control used everywhere a checkbox would be, because a
- * settings page full of native checkboxes reads as a form to fill in rather
- * than as a set of things that are currently true.
- */
+/** Authentic Material Design 3 Switch with check icon inside the ON thumb. */
 export function Switch({
   checked,
   onChange,
   disabled,
   label,
   hint,
+  align = 'left',
 }: {
   checked: boolean
   onChange: (next: boolean) => void
   disabled?: boolean
   label?: ReactNode
   hint?: ReactNode
+  /** 'between' places label left and switch right (Google Settings card style). */
+  align?: 'left' | 'between'
 }) {
+  const control = (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => !disabled && onChange(!checked)}
+      className={clsx(
+        'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-[3px] transition-colors',
+        checked
+          ? 'bg-[var(--primary)]'
+          : 'border-[1.5px] border-[var(--outline)] bg-[var(--sunk-high)]',
+      )}
+    >
+      <span
+        className={clsx(
+          'flex items-center justify-center rounded-full transition-all duration-150',
+          checked
+            ? 'size-[22px] translate-x-[20px] bg-[var(--on-primary)] text-[var(--primary)] shadow-sm'
+            : 'size-4 translate-x-[2px] bg-[var(--outline)]',
+        )}
+      >
+        {checked && <Check size={12} strokeWidth={3} />}
+      </span>
+    </button>
+  )
+
+  if (align === 'between') {
+    return (
+      <label
+        className={clsx(
+          'flex items-center justify-between gap-4',
+          disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
+        )}
+      >
+        {(label || hint) && (
+          <span className="min-w-0">
+            {label && <span className="block text-sm font-medium text-[var(--ink)]">{label}</span>}
+            {hint && <span className="mt-0.5 block text-xs text-[var(--muted)]">{hint}</span>}
+          </span>
+        )}
+        {control}
+      </label>
+    )
+  }
+
   return (
     <label
       className={clsx(
@@ -98,33 +156,10 @@ export function Switch({
         disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
       )}
     >
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        disabled={disabled}
-        onClick={() => !disabled && onChange(!checked)}
-        className={clsx(
-          'relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors',
-          checked ? 'bg-[var(--color-clay)]' : 'bg-[var(--line-strong)]',
-        )}
-      >
-        {/* left-0 is not optional. Without a horizontal offset the knob falls
-            back to its static position, and inside a <button> that is the
-            centre of the element's own anonymous content box — which put the
-            knob past the right edge of the track, where a white circle on a
-            white page is simply invisible. The switch then had no visible
-            state at all. */}
-        <span
-          className={clsx(
-            'absolute top-0.5 left-0 size-4 rounded-full bg-white shadow-sm transition-transform',
-            checked ? 'translate-x-[1.125rem]' : 'translate-x-0.5',
-          )}
-        />
-      </button>
+      <span className="mt-0.5">{control}</span>
       {(label || hint) && (
         <span className="min-w-0">
-          {label && <span className="block text-sm">{label}</span>}
+          {label && <span className="block text-sm text-[var(--ink)]">{label}</span>}
           {hint && <span className="mt-0.5 block text-xs text-[var(--muted)]">{hint}</span>}
         </span>
       )}
@@ -132,19 +167,7 @@ export function Switch({
   )
 }
 
-/**
- * Checkbox is the multi-select control for lists.
- *
- * Switch is the right control for a setting that is on or off; a list needs the
- * other thing — a box you tick, with an indeterminate state for a "select all"
- * header that is only partly true. It is a button rather than a native input
- * because the platform control cannot show that third state without imperative
- * DOM work, and on a phone it is both too small to hit and the wrong shape.
- *
- * The tap target is deliberately larger than the box: 16px of drawn checkbox
- * inside a 36px hit area, which is the difference between selecting a file and
- * opening it by accident.
- */
+/** Material 3 Checkbox with generous tap target on touch screens. */
 export function Checkbox({
   checked,
   indeterminate,
@@ -167,39 +190,35 @@ export function Checkbox({
       aria-label={label}
       title={label}
       onClick={(e) => {
-        // Inside a row that selects on click, the box must be the only thing
-        // that reacts to a tap on the box.
         e.stopPropagation()
         onChange(!checked)
       }}
       onDoubleClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       className={clsx(
-        'flex size-9 shrink-0 items-center justify-center sm:size-6',
+        'flex size-9 shrink-0 cursor-pointer items-center justify-center sm:size-6',
         className,
       )}
     >
       <span
         className={clsx(
-          'flex size-4 items-center justify-center rounded-[4px] border transition-colors',
+          'flex size-[17px] items-center justify-center rounded-[4px] border-[1.5px] transition-colors',
           on
-            ? 'border-[var(--color-clay)] bg-[var(--color-clay)] text-white'
-            : 'border-[var(--line-strong)]',
+            ? 'border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]'
+            : 'border-[var(--outline)] bg-transparent hover:border-[var(--ink)]',
         )}
       >
-        {indeterminate ? <Minus size={11} strokeWidth={3} /> : checked ? <Check size={11} strokeWidth={3} /> : null}
+        {indeterminate ? (
+          <Minus size={11} strokeWidth={3} />
+        ) : checked ? (
+          <Check size={11} strokeWidth={3} />
+        ) : null}
       </span>
     </button>
   )
 }
 
-/**
- * Slider pairs a range input with a number box.
- *
- * Both exist because they answer different questions: the track shows where a
- * value sits between its limits, which is what makes a tuning parameter
- * comprehensible, while the box is the only way to type an exact number.
- */
+/** Slider pairs a Material 3 range track with an exact numeric input. */
 export function Slider({
   value,
   min,
@@ -217,7 +236,6 @@ export function Slider({
   onChange: (next: number) => void
   disabled?: boolean
   suffix?: string
-  /** Renders the derived explanation under the track. */
   format?: (value: number) => ReactNode
 }) {
   return (
@@ -231,7 +249,7 @@ export function Slider({
           value={value}
           disabled={disabled}
           onChange={(e) => onChange(Number(e.target.value))}
-          className="h-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-[var(--sunk)] accent-[var(--color-clay)] disabled:cursor-not-allowed"
+          className="m3-range min-w-0 flex-1 disabled:cursor-not-allowed"
         />
         <div className="flex shrink-0 items-center gap-1.5">
           <input
@@ -245,9 +263,9 @@ export function Slider({
               const next = Number(e.target.value)
               if (Number.isFinite(next)) onChange(next)
             }}
-            className="input w-24 !py-1.5 text-right tabular-nums"
+            className="input w-22 !py-1.5 text-right tabular-nums"
           />
-          {suffix && <span className="text-xs text-[var(--faint)]">{suffix}</span>}
+          {suffix && <span className="min-w-8 text-xs text-[var(--faint)]">{suffix}</span>}
         </div>
       </div>
       {format && <p className="text-xs text-[var(--muted)]">{format(value)}</p>}
@@ -255,7 +273,7 @@ export function Slider({
   )
 }
 
-/** Segmented is a small tab strip for mutually exclusive filters. */
+/** Authentic Material 3 pill segmented button with active checkmark indicator. */
 export function Segmented<T extends string>({
   value,
   options,
@@ -270,73 +288,64 @@ export function Segmented<T extends string>({
   return (
     <div
       className={clsx(
-        'inline-flex shrink-0 items-center rounded-[var(--radius-control)] border border-[var(--line)] p-0.5',
+        'inline-flex h-8.5 shrink-0 items-center overflow-hidden rounded-full border border-[var(--line-strong)]',
         className,
       )}
       role="tablist"
     >
-      {options.map((option) => (
-        <button
-          key={option.value}
-          role="tab"
-          aria-selected={value === option.value}
-          onClick={() => onChange(option.value)}
-          className={clsx(
-            'flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-            value === option.value
-              ? 'bg-[var(--sunk)] text-[var(--ink)]'
-              : 'text-[var(--muted)] hover:text-[var(--ink)]',
-          )}
-        >
-          {option.label}
-          {option.count !== undefined && (
-            <span className="tabular-nums text-[10px] text-[var(--faint)]">{option.count}</span>
-          )}
-        </button>
-      ))}
+      {options.map((option, idx) => {
+        const active = value === option.value
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(option.value)}
+            className={clsx(
+              'flex h-full cursor-pointer items-center gap-1.5 px-3.5 text-xs font-medium transition-colors',
+              idx > 0 && 'border-l border-[var(--line-strong)]',
+              active
+                ? 'bg-[var(--nav-active)] text-[var(--on-nav-active)]'
+                : 'text-[var(--muted)] hover:bg-[var(--sunk)] hover:text-[var(--ink)]',
+            )}
+          >
+            {active && <Check size={13} strokeWidth={2.5} />}
+            {option.label}
+            {option.count !== undefined && (
+              <span className="tabular-nums text-[11px] opacity-70">{option.count}</span>
+            )}
+          </button>
+        )
+      })}
     </div>
   )
 }
 
-/** Chip is a toggleable filter tag. */
+/** Material 3 Filter Chip with leading check icon when selected. */
 export function Chip({
   active,
   onClick,
   children,
-  tone,
 }: {
   active?: boolean
   onClick?: () => void
   children: ReactNode
-  tone?: 'clay' | 'blue' | 'green' | 'purple' | 'neutral'
+  tone?: 'primary' | 'blue' | 'green' | 'purple' | 'neutral'
 }) {
-  const tones: Record<string, string> = {
-    clay: 'data-[on=true]:!bg-[var(--clay-soft)] data-[on=true]:!text-[var(--color-clay)]',
-    blue: 'data-[on=true]:!bg-blue-500/12 data-[on=true]:!text-blue-600 dark:data-[on=true]:!text-blue-400',
-    green: 'data-[on=true]:!bg-green-500/12 data-[on=true]:!text-green-700 dark:data-[on=true]:!text-green-400',
-    purple: 'data-[on=true]:!bg-purple-500/12 data-[on=true]:!text-purple-600 dark:data-[on=true]:!text-purple-400',
-    neutral: 'data-[on=true]:!bg-[var(--sunk)] data-[on=true]:!text-[var(--ink)]',
-  }
   return (
     <button
       type="button"
       data-on={active ? 'true' : 'false'}
       onClick={onClick}
-      className={clsx(
-        'chip cursor-pointer transition-colors hover:text-[var(--ink)]',
-        'data-[on=true]:!border-transparent',
-        tones[tone ?? 'clay'],
-      )}
+      className="m3-filter-chip"
     >
+      {active && <Check size={13} strokeWidth={2.5} />}
       {children}
     </button>
   )
 }
 
-/**
- * Drawer slides in from the right on desktop and up from the bottom on a
- * phone, which is where a side panel stops having room to exist.
- */
 export function Drawer({
   open,
   onClose,
@@ -367,27 +376,28 @@ export function Drawer({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-end sm:items-stretch" role="dialog" aria-modal="true">
-      <div className="absolute inset-0 bg-black/25 backdrop-blur-[2px] fade-in" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-black/30 fade-in" onClick={onClose} aria-hidden />
       <div
         className={clsx(
-          'relative flex w-full flex-col bg-[var(--surface)] shadow-xl',
-          'max-h-[92vh] rounded-t-[var(--radius-panel)] sheet-in',
-          'sm:h-full sm:max-h-none sm:rounded-none sm:border-l sm:border-[var(--line)] sm:slide-in-right',
+          'relative flex w-full flex-col bg-[var(--surface-elevated)]',
+          'max-h-[92vh] rounded-t-[24px] sheet-in',
+          'sm:h-full sm:max-h-none sm:rounded-l-[20px] sm:rounded-tr-none sm:border-l sm:border-[var(--line)] sm:slide-in-right',
           width,
         )}
+        style={{ boxShadow: 'var(--elev-3)' }}
       >
-        <header className="flex items-start justify-between gap-4 border-b border-[var(--line)] px-5 py-4">
+        <header className="flex items-start justify-between gap-4 border-b border-[var(--line)] px-6 py-4">
           <div className="min-w-0">
-            <h2 className="display truncate text-base">{title}</h2>
+            <h2 className="truncate text-lg font-normal text-[var(--ink)]">{title}</h2>
             {description && <p className="mt-0.5 text-xs text-[var(--muted)]">{description}</p>}
           </div>
           <IconButton label="关闭" onClick={onClose}>
-            <X size={16} />
+            <X size={18} />
           </IconButton>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
         {footer && (
-          <footer className="flex justify-end gap-2 border-t border-[var(--line)] px-5 py-3 pb-safe">
+          <footer className="flex justify-end gap-2 border-t border-[var(--line)] px-6 py-3.5 pb-safe">
             {footer}
           </footer>
         )}
@@ -396,37 +406,34 @@ export function Drawer({
   )
 }
 
-/** Meter is a labelled usage bar, used for quotas and the download cache. */
 export function Meter({
   value,
   max,
   label,
   caption,
-  tone = 'clay',
+  tone = 'primary',
 }: {
   value: number
   max: number
   label?: ReactNode
   caption?: ReactNode
-  tone?: 'clay' | 'danger'
+  tone?: 'primary' | 'danger'
 }) {
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0
-  // Past 90% the bar turns red on its own: a quota that is nearly full is the
-  // one fact the user needs before they start a large upload.
   const critical = tone === 'danger' || pct >= 90
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       {(label || caption) && (
         <div className="flex items-baseline justify-between gap-2 text-xs">
           {label && <span className="text-[var(--muted)]">{label}</span>}
-          {caption && <span className="tabular-nums text-[var(--faint)]">{caption}</span>}
+          {caption && <span className="font-medium tabular-nums text-[var(--ink)]">{caption}</span>}
         </div>
       )}
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--sunk)]">
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--selected)]">
         <div
           className={clsx(
             'h-full rounded-full transition-[width] duration-300',
-            critical ? 'bg-[var(--color-danger)]' : 'bg-[var(--color-clay)]',
+            critical ? 'bg-[var(--color-danger)]' : 'bg-[var(--primary)]',
           )}
           style={{ width: `${pct}%` }}
         />
@@ -460,13 +467,10 @@ export function Field({
 }
 
 export function Spinner({ className }: { className?: string }) {
-  return <Loader2 size={16} className={clsx('animate-spin text-[var(--faint)]', className)} />
+  return <Loader2 size={18} className={clsx('animate-spin text-[var(--primary)]', className)} />
 }
 
-/**
- * Modal is a centred dialog on desktop and a bottom sheet on small screens,
- * which is where a centred box with a keyboard open stops working.
- */
+/** Material 3 Dialog (28px rounded card on desktop, sheet on mobile). */
 export function Modal({
   open,
   onClose,
@@ -490,7 +494,6 @@ export function Modal({
 
   useEffect(() => {
     if (!open) return
-
     const previousActiveElement = document.activeElement as HTMLElement | null
 
     const onKey = (e: KeyboardEvent) => {
@@ -498,7 +501,6 @@ export function Modal({
     }
     document.addEventListener('keydown', onKey)
 
-    // Moving focus into the dialog only once when opened.
     const timer = setTimeout(() => {
       const container = ref.current
       if (!container) return
@@ -507,13 +509,13 @@ export function Modal({
         autoFocusEl.focus()
       } else {
         const firstInput = container.querySelector<HTMLElement>(
-          'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])'
+          'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])',
         )
         if (firstInput) {
           firstInput.focus()
         } else {
           const firstFocusable = container.querySelector<HTMLElement>(
-            'button:not([disabled]), [tabindex]:not([tabindex="-1"]), a[href]'
+            'button:not([disabled]), [tabindex]:not([tabindex="-1"]), a[href]',
           )
           firstFocusable?.focus()
         }
@@ -533,31 +535,29 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
-      <div
-        className="absolute inset-0 bg-black/25 backdrop-blur-[2px] fade-in"
-        onClick={onClose}
-        aria-hidden
-      />
+      <div className="absolute inset-0 bg-black/32 fade-in" onClick={onClose} aria-hidden />
       <div
         ref={ref}
         className={clsx(
-          'relative w-full panel p-5 sm:p-6 max-h-[90vh] overflow-y-auto',
-          'rounded-b-none sm:rounded-b-[var(--radius-panel)] sheet-in sm:rise-in',
+          'dialog-panel relative max-h-[90vh] w-full overflow-y-auto p-6',
+          'rounded-b-none sm:rounded-[28px] sheet-in sm:rise-in',
           width,
         )}
       >
         <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2 className="display text-lg">{title}</h2>
-            {description && <p className="mt-1 text-sm text-[var(--muted)]">{description}</p>}
+          <div className="min-w-0">
+            <h2 className="text-[20px] font-normal leading-snug text-[var(--ink)]">{title}</h2>
+            {description && (
+              <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted)]">{description}</p>
+            )}
           </div>
-          <IconButton label="关闭" onClick={onClose}>
-            <X size={16} />
+          <IconButton label="关闭" onClick={onClose} className="-mr-1.5 -mt-1">
+            <X size={18} />
           </IconButton>
         </div>
         {children && <div className="mt-5">{children}</div>}
@@ -567,7 +567,78 @@ export function Modal({
   )
 }
 
-/** Toast surfaces the result of an action without stealing focus. */
+/**
+ * Global Material 3 Confirmation Dialog replacing native browser window.confirm().
+ */
+export interface ConfirmOptions {
+  title: string
+  description?: string
+  confirmLabel?: string
+  cancelLabel?: string
+  danger?: boolean
+}
+
+interface ConfirmRequest extends ConfirmOptions {
+  resolve: (accepted: boolean) => void
+}
+
+const confirmListeners = new Set<(req: ConfirmRequest) => void>()
+
+export function confirmDialog(options: ConfirmOptions): Promise<boolean> {
+  return new Promise((resolve) => {
+    const req: ConfirmRequest = { ...options, resolve }
+    if (confirmListeners.size === 0) {
+      resolve(window.confirm(options.description ? `${options.title}\n\n${options.description}` : options.title))
+      return
+    }
+    confirmListeners.forEach((fn) => fn(req))
+  })
+}
+
+export function ConfirmHost() {
+  const [current, setCurrent] = useState<ConfirmRequest | null>(null)
+
+  useEffect(() => {
+    const handler = (req: ConfirmRequest) => setCurrent(req)
+    confirmListeners.add(handler)
+    return () => {
+      confirmListeners.delete(handler)
+    }
+  }, [])
+
+  const finish = (accepted: boolean) => {
+    if (!current) return
+    const { resolve } = current
+    setCurrent(null)
+    resolve(accepted)
+  }
+
+  return (
+    <Modal
+      open={current !== null}
+      onClose={() => finish(false)}
+      title={current?.title ?? ''}
+      description={current?.description}
+      width="max-w-sm"
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => finish(false)}>
+            {current?.cancelLabel ?? '取消'}
+          </Button>
+          <Button
+            variant={current?.danger ? 'danger-solid' : 'primary'}
+            onClick={() => finish(true)}
+            data-autofocus
+          >
+            {current?.confirmLabel ?? '确定'}
+          </Button>
+        </>
+      }
+    />
+  )
+}
+
+/** Material 3 Snackbar / Toast. */
 export interface ToastMessage {
   id: number
   text: string
@@ -587,10 +658,11 @@ export function ToastHost() {
 
   useEffect(() => {
     const push = (t: ToastMessage) => {
-      setItems((prev) => [...prev, t])
-      // Errors linger, because they usually need reading twice.
-      setTimeout(() => setItems((prev) => prev.filter((i) => i.id !== t.id)),
-        t.tone === 'error' ? 7000 : 3500)
+      setItems((prev) => [...prev.slice(-3), t])
+      setTimeout(
+        () => setItems((prev) => prev.filter((i) => i.id !== t.id)),
+        t.tone === 'error' ? 6500 : 3500,
+      )
     }
     toastListeners.add(push)
     return () => {
@@ -601,49 +673,56 @@ export function ToastHost() {
   if (items.length === 0) return null
 
   return (
-    // Clear of the phone's tab bar, which a toast at bottom-4 covered.
-    <div className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-1/2 z-[60] w-full max-w-sm -translate-x-1/2 space-y-2 px-4 md:bottom-4">
+    <div className="pointer-events-none fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-1/2 z-[80] w-full max-w-md -translate-x-1/2 space-y-2 px-4 md:bottom-5 md:left-6 md:translate-x-0">
       {items.map((item) => (
         <div
           key={item.id}
           role="status"
-          className={clsx(
-            'rise-in surface px-3.5 py-2.5 text-sm shadow-sm flex items-start gap-2',
-            item.tone === 'error' && 'border-[var(--color-danger)]/40',
-            item.tone === 'success' && 'border-[var(--color-success)]/40',
-          )}
+          style={{
+            background: 'var(--snackbar-bg)',
+            color: 'var(--snackbar-ink)',
+            boxShadow: 'var(--elev-2)',
+          }}
+          className="rise-in pointer-events-auto flex items-center gap-2.5 rounded-xl px-4 py-3 text-[13.5px]"
         >
           <span
             className={clsx(
-              'mt-1.5 size-1.5 shrink-0 rounded-full',
+              'size-2 shrink-0 rounded-full',
               item.tone === 'error'
-                ? 'bg-[var(--color-danger)]'
+                ? 'bg-[#f28b82] dark:bg-[#d93025]'
                 : item.tone === 'success'
-                  ? 'bg-[var(--color-success)]'
-                  : 'bg-[var(--color-clay)]',
+                  ? 'bg-[#81c995] dark:bg-[#188038]'
+                  : 'bg-[#a8c7fa] dark:bg-[#0b57d0]',
             )}
           />
-          <span className="min-w-0 break-words">{item.text}</span>
+          <span className="min-w-0 flex-1 break-words">{item.text}</span>
+          <button
+            type="button"
+            aria-label="关闭提示"
+            onClick={() => setItems((prev) => prev.filter((i) => i.id !== item.id))}
+            className="shrink-0 rounded-full p-1 opacity-70 hover:opacity-100"
+          >
+            <X size={14} />
+          </button>
         </div>
       ))}
     </div>
   )
 }
 
-/** Progress is a thin determinate bar; the clay fill is the only place the
- *  accent appears outside of actions. */
+/** Material 3 linear determinate progress bar. */
 export function Progress({ value, className }: { value: number; className?: string }) {
   const pct = Math.max(0, Math.min(100, value))
   return (
     <div
-      className={clsx('h-1 w-full overflow-hidden rounded-full bg-[var(--sunk)]', className)}
+      className={clsx('h-1 w-full overflow-hidden rounded-full bg-[var(--selected)]', className)}
       role="progressbar"
       aria-valuenow={Math.round(pct)}
       aria-valuemin={0}
       aria-valuemax={100}
     >
       <div
-        className="h-full rounded-full bg-[var(--color-clay)] transition-[width] duration-300 ease-out"
+        className="h-full rounded-full bg-[var(--primary)] transition-[width] duration-300 ease-out"
         style={{ width: `${pct}%` }}
       />
     </div>
@@ -662,11 +741,13 @@ export function EmptyState({
   action?: ReactNode
 }) {
   return (
-    <div className="flex flex-col items-center justify-center py-20 text-center px-6">
-      <div className="mb-4 text-[var(--faint)]">{icon}</div>
-      <h3 className="display text-base">{title}</h3>
+    <div className="flex flex-col items-center justify-center px-6 py-20 text-center">
+      <div className="mb-4 flex size-14 items-center justify-center rounded-full bg-[var(--sunk)] text-[var(--faint)]">
+        {icon}
+      </div>
+      <h3 className="text-base font-medium text-[var(--ink)]">{title}</h3>
       {description && (
-        <p className="mt-1.5 max-w-sm text-sm text-[var(--muted)]">{description}</p>
+        <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-[var(--muted)]">{description}</p>
       )}
       {action && <div className="mt-5">{action}</div>}
     </div>

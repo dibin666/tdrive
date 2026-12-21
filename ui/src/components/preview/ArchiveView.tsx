@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
-import { ChevronRight, FileArchive, Folder } from 'lucide-react'
+import { ChevronRight, FileArchive } from 'lucide-react'
 import type { ViewerProps } from './PreviewModal'
 import { formatBytes, formatDate, naturalCompare } from '../../lib/format'
 import { EntryIcon } from '../icons'
@@ -174,7 +174,7 @@ export default function ArchiveView({ entry, link }: ViewerProps) {
             >
               <span className="flex min-w-0 items-center gap-2.5">
                 {item.directory ? (
-                  <Folder size={16} className="shrink-0 text-[var(--color-clay)]" />
+                  <EntryIcon name={item.name} isDir size={16} />
                 ) : (
                   <EntryIcon name={item.name} isDir={false} size={16} />
                 )}

@@ -160,6 +160,7 @@ type downloadJobBody struct {
 	Name            string `json:"name"`
 	TotalSize       int64  `json:"totalSize"`
 	DownloadedBytes int64  `json:"downloadedBytes"`
+	SegmentCount    int    `json:"segmentCount,omitempty"`
 	Mode            string `json:"mode"`
 	Status          string `json:"status"`
 	Error           string `json:"error,omitempty"`
@@ -294,9 +295,13 @@ func (s *Server) handleDownloadProgress(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if req.Downloaded > 0 {
-		if err := s.db.SetDownloadProgress(r.Context(), job.ID, min(req.Downloaded, job.TotalSize)); err != nil {
+		clamped := min(req.Downloaded, job.TotalSize)
+		if err := s.db.SetDownloadProgress(r.Context(), job.ID, clamped); err != nil {
 			s.fail(w, err, "download progress")
 			return
+		}
+		if req.Status == "" || database.DownloadStatus(req.Status) == database.DownloadRunning {
+			s.downloadRates.observe(job.ID, clamped)
 		}
 	}
 
@@ -307,6 +312,9 @@ func (s *Server) handleDownloadProgress(w http.ResponseWriter, r *http.Request) 
 		default:
 			writeError(w, http.StatusBadRequest, "status must be running, complete, failed or cancelled")
 			return
+		}
+		if status != database.DownloadRunning {
+			s.downloadRates.forget(job.ID)
 		}
 		if err := s.db.SetDownloadStatus(r.Context(), job.ID, status, req.Error); err != nil {
 			s.fail(w, err, "download progress")
@@ -415,6 +423,7 @@ func (s *Server) handleCancelDownload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.downloadRates.forget(job.ID)
 	if fresh, err := s.db.DownloadByID(r.Context(), job.ID); err == nil {
 		s.publishDownload(fresh)
 	}
@@ -538,6 +547,7 @@ func (s *Server) publishDownload(job database.DownloadJob) {
 			Mode:       string(job.Mode),
 			Status:     string(job.Status),
 			Error:      job.Error,
+			Speed:      s.downloadRates.speed(job.ID),
 		},
 	})
 }

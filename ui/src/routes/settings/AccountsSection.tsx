@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { ApiError, api, type AccountChannels, type TelegramAccount } from '../../lib/api'
 import { formatBytes } from '../../lib/format'
-import { Button, Field, Input, Modal, Spinner, toast } from '../../components/primitives'
+import { Button, Field, Input, Modal, Spinner, confirmDialog, toast } from '../../components/primitives'
 import { Section, StatusDot } from './shared'
 
 /**
@@ -139,14 +139,16 @@ export function AccountsSection({
                 )
               }
               onRemove={() => {
-                if (
-                  !confirm(
-                    `确定删除账号「${account.label || account.appId}」？\n\n` +
-                      '该账号上传的文件不会被删除，其它可用账号可继续读取。',
-                  )
-                )
-                  return
-                void act(account.id, '账号已删除', () => api.deleteTelegramAccount(account.id))
+                void (async () => {
+                  const ok = await confirmDialog({
+                    title: `删除账号「${account.label || account.appId}」？`,
+                    description: '该账号上传的文件不会被删除，其它可用账号仍可继续读取。',
+                    confirmLabel: '删除账号',
+                    danger: true,
+                  })
+                  if (!ok) return
+                  await act(account.id, '账号已删除', () => api.deleteTelegramAccount(account.id))
+                })()
               }}
             />
           ))}
@@ -247,16 +249,16 @@ function QuotaProgressBar({
   const isNearLimit = total >= quota * 0.9
 
   return (
-    <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[var(--line)]">
+    <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[var(--selected)]">
       {/* Used portion */}
       <div
         className={clsx(
-          'absolute left-0 top-0 h-full transition-[width] duration-300',
+          'absolute left-0 top-0 h-full rounded-full transition-[width] duration-300',
           isExhausted
             ? 'bg-[var(--color-danger)]'
             : isNearLimit
               ? 'bg-[var(--color-warn)]'
-              : 'bg-[var(--color-clay)]',
+              : 'bg-[var(--primary)]',
         )}
         style={{ width: `${usedPct}%` }}
       />
@@ -264,12 +266,12 @@ function QuotaProgressBar({
       {reservedPct > 0 && (
         <div
           className={clsx(
-            'absolute top-0 h-full opacity-60 transition-[left,width] duration-300',
+            'absolute top-0 h-full opacity-55 transition-[left,width] duration-300',
             isExhausted
               ? 'bg-[var(--color-danger)]'
               : isNearLimit
                 ? 'bg-[var(--color-warn)]'
-                : 'bg-[var(--color-clay)]',
+                : 'bg-[var(--primary)]',
           )}
           style={{ left: `${usedPct}%`, width: `${reservedPct}%` }}
         />
@@ -324,7 +326,7 @@ function AccountCard({
   return (
     <div
       className={clsx(
-        'rounded-[var(--radius-card)] border border-[var(--line)] p-3.5',
+        'rounded-2xl border border-[var(--line)] p-4 transition-colors',
         !account.enabled && 'opacity-60',
       )}
     >
@@ -366,13 +368,13 @@ function AccountCard({
           </div>
 
           {/* Daily Quota Section */}
-          <div className="@container mt-3 rounded-[var(--radius-control)] bg-[var(--sunk)] p-3">
+          <div className="@container mt-3 rounded-xl bg-[var(--sunk)] p-3.5">
             <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2">
               {/* Upload Quota */}
               <div className="min-w-0 space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="flex items-center gap-1 font-medium text-[var(--ink)] shrink-0">
-                    <Upload size={12} className="text-[var(--color-clay)] shrink-0" />
+                  <span className="flex shrink-0 items-center gap-1 font-medium text-[var(--ink)]">
+                    <Upload size={12} className="shrink-0 text-[var(--primary)]" />
                     每日上传
                   </span>
                   {account.uploadDailyQuota > 0 ? (
@@ -414,8 +416,8 @@ function AccountCard({
               {/* Download Quota */}
               <div className="min-w-0 space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="flex items-center gap-1 font-medium text-[var(--ink)] shrink-0">
-                    <Download size={12} className="text-[var(--color-clay)] shrink-0" />
+                  <span className="flex shrink-0 items-center gap-1 font-medium text-[var(--ink)]">
+                    <Download size={12} className="shrink-0 text-[var(--primary)]" />
                     每日下载
                   </span>
                   {account.downloadDailyQuota > 0 ? (
@@ -871,10 +873,10 @@ function QuotaInputField({
                 onUnitChange(p.unit)
               }}
               className={clsx(
-                'rounded-md px-2 py-0.5 text-[11px] transition-colors',
+                'rounded-full px-2.5 py-0.5 text-[11px] transition-colors',
                 isSelected
-                  ? 'bg-[var(--color-clay)] font-medium text-white'
-                  : 'bg-[var(--sunk)] text-[var(--muted)] hover:bg-[var(--line)] hover:text-[var(--ink)]',
+                  ? 'bg-[var(--primary)] font-medium text-[var(--on-primary)]'
+                  : 'bg-[var(--sunk)] text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]',
               )}
             >
               {p.label}
@@ -957,7 +959,7 @@ function QuotaEditor({
 
       <QuotaInputField
         label="每日上传配额"
-        icon={<Upload size={13} className="text-[var(--color-clay)]" />}
+        icon={<Upload size={13} className="text-[var(--primary)]" />}
         valStr={uploadVal}
         unit={uploadUnit}
         onValChange={setUploadVal}
@@ -968,7 +970,7 @@ function QuotaEditor({
 
       <QuotaInputField
         label="每日下载配额"
-        icon={<Download size={13} className="text-[var(--color-clay)]" />}
+        icon={<Download size={13} className="text-[var(--primary)]" />}
         valStr={downloadVal}
         unit={downloadUnit}
         onValChange={setDownloadVal}

@@ -195,19 +195,19 @@ export function PreviewPane({
       tabIndex={-1}
       aria-label="文件预览"
       className={clsx(
-        'flex min-h-0 min-w-0 flex-col bg-[var(--bg)] outline-none',
+        'flex min-h-0 min-w-0 flex-col bg-[var(--surface)] outline-none',
         maximized ? 'fixed inset-0 z-[60] fade-in' : 'h-full w-full',
       )}
     >
-      <header className="flex shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-[var(--line)] bg-[var(--bg)]/90 px-3 py-2 backdrop-blur">
+      <header className="flex h-[56px] shrink-0 items-center gap-2 border-b border-[var(--line)] bg-[var(--surface)] px-3.5">
         {entry ? (
-          <div className="flex min-w-[8rem] flex-1 items-center gap-2">
-            <EntryIcon name={entry.name} mime={entry.mime} isDir={false} size={16} />
+          <div className="flex min-w-[7rem] flex-1 items-center gap-2.5">
+            <EntryIcon name={entry.name} mime={entry.mime} isDir={false} size={20} />
             <div className="min-w-0 flex-1">
-              <h2 className="truncate text-sm font-medium leading-tight" title={entry.name}>
+              <h2 className="truncate text-sm font-medium leading-tight text-[var(--ink)]" title={entry.name}>
                 {entry.name}
               </h2>
-              <p className="truncate text-[11px] text-[var(--muted)]">
+              <p className="truncate text-[11.5px] tabular-nums text-[var(--faint)]">
                 {formatBytes(entry.size)} · {formatDate(entry.modifiedAt)}
                 {entry.segmentCount && entry.segmentCount > 1 ? ` · ${entry.segmentCount} 卷` : ''}
               </p>
@@ -215,24 +215,24 @@ export function PreviewPane({
           </div>
         ) : (
           <div className="flex min-w-[6rem] flex-1 items-center gap-2 text-sm text-[var(--muted)]">
-            <Eye size={15} className="shrink-0 text-[var(--faint)]" />
+            <Eye size={16} className="shrink-0 text-[var(--faint)]" />
             <span className="truncate font-medium text-[var(--ink)]">预览</span>
           </div>
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           {canStep && (
-            <div className="mr-0.5 flex shrink-0 items-center gap-0.5 rounded-[var(--radius-control)] border border-[var(--line)] px-0.5 py-0.5">
+            <div className="mr-1 flex h-7 shrink-0 items-center gap-0.5 rounded-full bg-[var(--sunk)] px-1">
               <button
                 type="button"
                 onClick={() => step(-1)}
                 aria-label="上一个文件"
                 title="上一个文件"
-                className="rounded p-1 text-[var(--muted)] transition-colors hover:bg-[var(--sunk)] hover:text-[var(--ink)]"
+                className="flex size-6 cursor-pointer items-center justify-center rounded-full text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--ink)]"
               >
-                <ChevronLeft size={13} />
+                <ChevronLeft size={14} />
               </button>
-              <span className="px-1 text-[11px] tabular-nums text-[var(--faint)]">
+              <span className="px-1 text-xs tabular-nums text-[var(--muted)]">
                 {index + 1}/{entries.length}
               </span>
               <button
@@ -240,9 +240,9 @@ export function PreviewPane({
                 onClick={() => step(1)}
                 aria-label="下一个文件"
                 title="下一个文件"
-                className="rounded p-1 text-[var(--muted)] transition-colors hover:bg-[var(--sunk)] hover:text-[var(--ink)]"
+                className="flex size-6 cursor-pointer items-center justify-center rounded-full text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--ink)]"
               >
-                <ChevronRight size={13} />
+                <ChevronRight size={14} />
               </button>
             </div>
           )}
@@ -251,34 +251,35 @@ export function PreviewPane({
             <>
               <IconButton
                 label="文件信息"
+                active={showInfo}
                 onClick={() => setShowInfo((v) => !v)}
-                className={clsx('!p-1.5', showInfo && 'bg-[var(--sunk)] text-[var(--ink)]')}
+                className="!size-8"
               >
-                <Info size={14} />
+                <Info size={15} />
               </IconButton>
               {link && (
-                <IconButton label="新标签打开" onClick={() => window.open(link.url, '_blank')} className="!p-1.5">
-                  <ExternalLink size={14} />
+                <IconButton label="新标签打开" onClick={() => window.open(link.url, '_blank')} className="!size-8">
+                  <ExternalLink size={15} />
                 </IconButton>
               )}
               <IconButton
                 label="下载"
                 onClick={() => (onDownload ? onDownload(entry) : link && window.open(link.download, '_blank'))}
-                className="!p-1.5"
+                className="!size-8"
               >
-                <Download size={14} />
+                <Download size={15} />
               </IconButton>
             </>
           )}
 
           {canMaximize && onToggleMaximize && (
-            <IconButton label={maximized ? '退出全屏预览' : '全屏预览'} onClick={onToggleMaximize} className="!p-1.5">
-              {maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            <IconButton label={maximized ? '退出全屏预览' : '全屏预览'} onClick={onToggleMaximize} className="!size-8">
+              {maximized ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
             </IconButton>
           )}
 
-          <IconButton label="关闭预览" onClick={onClose} className="!p-1.5">
-            <X size={15} />
+          <IconButton label="关闭预览" onClick={onClose} className="!size-8">
+            <X size={16} />
           </IconButton>
         </div>
       </header>
@@ -356,7 +357,7 @@ function InfoPanel({ entry, onClose }: { entry: Entry; onClose: () => void }) {
   }, [entry.id])
 
   return (
-    <aside className="absolute inset-y-0 right-0 z-20 flex w-72 max-w-[85%] flex-col border-l border-[var(--line)] bg-[var(--surface)]/95 shadow-lg backdrop-blur slide-in-right">
+    <aside className="slide-in-right absolute inset-y-0 right-0 z-20 flex w-72 max-w-[85%] flex-col border-l border-[var(--line)] bg-[var(--surface-elevated)] shadow-lg">
       <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-2.5">
         <h3 className="text-xs font-medium uppercase tracking-wide text-[var(--faint)]">文件信息</h3>
         <IconButton label="收起信息" onClick={onClose} className="!p-1">
