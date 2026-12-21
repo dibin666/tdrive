@@ -7,7 +7,7 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/gotd/contrib v0.26.0
 	github.com/gotd/log/logzap v0.1.1
-	github.com/gotd/td v0.164.0
+	github.com/gotd/td v0.180.0
 	github.com/hashicorp/go-hclog v1.6.3
 	github.com/hashicorp/go-plugin v1.8.0
 	github.com/oklog/ulid/v2 v2.1.2
