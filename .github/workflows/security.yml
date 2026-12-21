@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   govulncheck:
     name: Go vulnerability check
@@ -41,8 +45,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-          cache: pnpm
-          cache-dependency-path: ui/pnpm-lock.yaml
 
       - name: Audit frontend packages
         working-directory: ui
@@ -67,7 +69,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=security-scan
 
       - name: Scan image with Trivy
-        uses: aquasecurity/trivy-action@0.35.0
+        uses: aquasecurity/trivy-action@0.36.0
         with:
           image-ref: tdrive:scan
           format: table
