@@ -9,26 +9,26 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@zip.js/zip.js": "^2.8.61",
+    "@zip.js/zip.js": "^2.27.0",
     "clsx": "^2.1.1",
     "dompurify": "^3.5.1",
-    "lucide-react": "^1.35.0",
-    "mammoth": "^1.12.2",
-    "marked": "^18.0.11",
-    "mediabunny": "^1.55.3",
-    "pdfjs-dist": "^6.2.108",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "shiki": "^4.4.3",
+    "lucide-react": "^1.94.0",
+    "mammoth": "^1.13.1",
+    "marked": "^18.4.2",
+    "mediabunny": "^1.66.8",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "shiki": "^4.6.1",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
-    "@types/react": "^19.2.18",
-    "@types/react-dom": "^19.2.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "tailwindcss": "^4.3.5",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vite": "^8.4.4"
   }
 }
