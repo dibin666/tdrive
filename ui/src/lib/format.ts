@@ -61,6 +61,18 @@ export function formatDuration(seconds: number): string {
   return `${(seconds / 3600).toFixed(1)} 小时`
 }
 
+/** formatTimestamp renders media playback time as MM:SS or H:MM:SS. */
+export function formatTimestamp(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '00:00'
+  const total = Math.floor(seconds)
+  const hrs = Math.floor(total / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+  const mm = String(mins).padStart(2, '0')
+  const ss = String(secs).padStart(2, '0')
+  return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`
+}
+
 /** formatEta turns a remaining byte count and a speed into "还需 3 分钟". */
 export function formatEta(remaining: number, bytesPerSecond: number): string {
   if (!Number.isFinite(remaining) || remaining <= 0) return ''
@@ -131,15 +143,10 @@ export function kindOf(name: string, mime?: string): FileKind {
   return 'other'
 }
 
-/** previewable reports whether the preview modal has anything to show, so a
- *  double-click on an opaque binary opens the details rather than a spinner
- *  followed by a shrug.
- *
- *  Video counts as not previewable: playback in the browser was removed, and
- *  offering a preview that can only say "download this instead" is worse than
- *  going straight to the file's details. */
+/** previewable reports whether the preview pane has a dedicated viewer for
+ *  this file kind, including images, videos, audio, documents and archives. */
 export function isPreviewable(kind: FileKind): boolean {
-  return kind !== 'other' && kind !== 'font' && kind !== 'video'
+  return kind !== 'other' && kind !== 'font'
 }
 
 /** Files above this size are not previewed inline as text, because the whole

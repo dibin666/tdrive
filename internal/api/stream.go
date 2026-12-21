@@ -177,7 +177,11 @@ func (s *Server) serveBytes(w http.ResponseWriter, r *http.Request, window byteW
 	}
 
 	w.Header().Set("Accept-Ranges", "bytes")
-	w.Header().Set("Content-Type", file.MIME)
+	contentType := file.MIME
+	if contentType == "" || contentType == "application/octet-stream" {
+		contentType = drive.GuessMIME(file.Name)
+	}
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Last-Modified", file.UpdatedAt.UTC().Format(http.TimeFormat))
 	// The id and size together pin a specific stored file; a rename does not
 	// change the bytes, so it must not change the tag.

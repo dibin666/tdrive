@@ -158,8 +158,11 @@ type Entry struct {
 	// presents one entry per logical file regardless of this number.
 	SegmentCount int    `json:"segmentCount,omitempty"`
 	Status       string `json:"status,omitempty"`
-	ModifiedAt   int64  `json:"modifiedAt"`
-	CreatedAt    int64  `json:"createdAt"`
+	// ThumbURL is a signed per-file thumbnail path populated for image entries
+	// when the caller is allowed to read file bytes.
+	ThumbURL   string `json:"thumbUrl,omitempty"`
+	ModifiedAt int64  `json:"modifiedAt"`
+	CreatedAt  int64  `json:"createdAt"`
 }
 
 // channelFor resolves a stored channel id, falling back to the default channel
@@ -463,24 +466,70 @@ func fileEntry(f database.File, path string) Entry {
 }
 
 // GuessMIME picks a content type from a filename. Telegram stores whatever we
-// declare, and the browser player depends on getting video/* back.
+// declare, and the browser player depends on getting video/* and image/* back
+// even inside minimal distroless containers that ship no /etc/mime.types.
 func GuessMIME(name string) string {
-	if ct := mime.TypeByExtension(strings.ToLower(filepath.Ext(name))); ct != "" {
-		return ct
-	}
-	switch strings.ToLower(filepath.Ext(name)) {
+	ext := strings.ToLower(filepath.Ext(name))
+	switch ext {
+	case ".mp4":
+		return "video/mp4"
+	case ".webm":
+		return "video/webm"
+	case ".mov":
+		return "video/quicktime"
 	case ".mkv":
 		return "video/x-matroska"
-	case ".ts":
+	case ".ts", ".m2ts":
 		return "video/mp2t"
 	case ".m4v":
 		return "video/x-m4v"
+	case ".ogv":
+		return "video/ogg"
+	case ".avi":
+		return "video/x-msvideo"
+	case ".flv":
+		return "video/x-flv"
+	case ".wmv":
+		return "video/x-ms-wmv"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".m4a":
+		return "audio/mp4"
+	case ".wav":
+		return "audio/wav"
+	case ".ogg", ".oga":
+		return "audio/ogg"
+	case ".opus":
+		return "audio/opus"
+	case ".aac":
+		return "audio/aac"
 	case ".flac":
 		return "audio/flac"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".png":
+		return "image/png"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".avif":
+		return "image/avif"
+	case ".svg":
+		return "image/svg+xml"
+	case ".bmp":
+		return "image/bmp"
+	case ".ico":
+		return "image/x-icon"
+	case ".tif", ".tiff":
+		return "image/tiff"
 	case ".7z":
 		return "application/x-7z-compressed"
 	case ".rar":
 		return "application/vnd.rar"
+	}
+	if ct := mime.TypeByExtension(ext); ct != "" {
+		return ct
 	}
 	return "application/octet-stream"
 }

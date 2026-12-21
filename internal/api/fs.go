@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -53,6 +54,18 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	entries = scope.ApplyAll(entries)
 	if entries == nil {
 		entries = []drive.Entry{}
+	}
+	if s.auth != nil && requirePerm(r, database.PermDownload) == nil {
+		for i := range entries {
+			if entries[i].IsDir || entries[i].Status == string(database.StatusPending) {
+				continue
+			}
+			if isThumbableImage(entries[i].Name, entries[i].MIME) {
+				token := s.auth.SignMediaToken(entries[i].ID)
+				entries[i].ThumbURL = fmt.Sprintf("/api/files/%s/thumb?t=%s",
+					entries[i].ID, url.QueryEscape(token))
+			}
+		}
 	}
 
 	shown, ok := scope.ToVisible(real)

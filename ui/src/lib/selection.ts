@@ -184,22 +184,41 @@ export function useSelection<T>(items: T[], keyOf: (item: T) => string): Selecti
     [items, keyOf, selected],
   )
 
-  return {
-    selected,
-    cursor,
-    size: selected.size,
-    isSelected: useCallback((key: string) => selected.has(key), [selected]),
-    click,
-    only,
-    add,
-    toggle,
-    selectAll,
-    clear,
-    set,
-    moveCursor,
-    cursorTo,
-    selectedItems,
-  }
+  const isSelected = useCallback((key: string) => selected.has(key), [selected])
+
+  return useMemo(
+    () => ({
+      selected,
+      cursor,
+      size: selected.size,
+      isSelected,
+      click,
+      only,
+      add,
+      toggle,
+      selectAll,
+      clear,
+      set,
+      moveCursor,
+      cursorTo,
+      selectedItems,
+    }),
+    [
+      selected,
+      cursor,
+      isSelected,
+      click,
+      only,
+      add,
+      toggle,
+      selectAll,
+      clear,
+      set,
+      moveCursor,
+      cursorTo,
+      selectedItems,
+    ],
+  )
 }
 
 /**

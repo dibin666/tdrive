@@ -1,12 +1,15 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
   ChevronLeft,
   ChevronRight,
   Download,
   ExternalLink,
+  Eye,
   Info,
   Layers,
+  Maximize2,
+  Minimize2,
   X,
 } from 'lucide-react'
 import { request, type Entry } from '../../lib/api'
@@ -14,32 +17,16 @@ import { formatBytes, formatDate, isPreviewable, kindOf, type FileKind } from '.
 import { EntryIcon } from '../icons'
 import { IconButton, Spinner } from '../primitives'
 
-/**
- * A full-screen previewer rather than a panel.
- *
- * The old inline preview had to share a 24rem sidebar with the file's
- * metadata, which meant a video played at postage-stamp size and a PDF was
- * unreadable. Making the preview the whole screen also makes arrow-key
- * navigation between files worth having, which turns "look at this file" into
- * "look through this folder" — the thing people actually do with a media
- * library.
- */
-
 export interface PreviewLink {
   url: string
   download: string
 }
 
-/** Each renderer is loaded only when a file of its kind is opened. Between
- *  pdf.js, shiki and SheetJS there is far too much here to put in the initial
- *  bundle.
- *
- *  Video is deliberately absent. Browsers cannot play the containers a
- *  Telegram drive fills up with, and the demux-and-decode player that tried to
- *  work around that never played reliably enough to be worth its weight, so a
- *  video file offers the download instead of a player that fails. */
+/** Each renderer is loaded on demand so pdf.js, shiki, mammoth and SheetJS stay
+ *  out of the initial bundle. */
 const VIEWERS: Partial<Record<FileKind, ReturnType<typeof lazy>>> = {
   image: lazy(() => import('./ImageView')),
+  video: lazy(() => import('./VideoView')),
   audio: lazy(() => import('./AudioView')),
   pdf: lazy(() => import('./PdfView')),
   text: lazy(() => import('./CodeView')),
@@ -54,42 +41,106 @@ const VIEWERS: Partial<Record<FileKind, ReturnType<typeof lazy>>> = {
 export interface ViewerProps {
   entry: Entry
   link: PreviewLink
+  onDownload?: (entry: Entry) => void
 }
 
-export function PreviewModal({
-  entries,
-  index,
-  onIndexChange,
-  onClose,
-  onDownload,
-}: {
+// Media tokens live for 6 hours on the server; caching them for 4 hours keeps
+// flipping back and forth across images and videos in split-view instant.
+const LINK_CACHE_TTL_MS = 4 * 60 * 60 * 1000
+const linkCache = new Map<string, { link: PreviewLink; expiresAt: number }>()
+
+function getCachedLink(id: string): PreviewLink | null {
+  const hit = linkCache.get(id)
+  if (!hit) return null
+  if (Date.now() > hit.expiresAt) {
+    linkCache.delete(id)
+    return null
+  }
+  return hit.link
+}
+
+function setCachedLink(id: string, link: PreviewLink) {
+  if (linkCache.size > 400) {
+    const oldest = linkCache.keys().next().value
+    if (oldest) linkCache.delete(oldest)
+  }
+  linkCache.set(id, { link, expiresAt: Date.now() + LINK_CACHE_TTL_MS })
+}
+
+export interface PreviewPaneProps {
   entries: Entry[]
-  index: number
-  onIndexChange: (next: number) => void
+  entry: Entry | null
+  onSelectEntry: (next: Entry) => void
   onClose: () => void
   onDownload?: (entry: Entry) => void
-}) {
-  const entry = entries[index]
-  const [link, setLink] = useState<PreviewLink | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  /** When true, renders as a full-screen overlay (used on mobile or when the
+   *  user expands the split preview pane). */
+  maximized?: boolean
+  onToggleMaximize?: () => void
+  canMaximize?: boolean
+}
+
+/**
+ * Side-by-side multimedia preview pane (with optional full-screen expansion).
+ *
+ * Lives beside the file browser so users can browse nested folders and grids
+ * on the left while zooming images, watching videos, or reading documents on
+ * the right.
+ */
+export function PreviewPane({
+  entries,
+  entry,
+  onSelectEntry,
+  onClose,
+  onDownload,
+  maximized = false,
+  onToggleMaximize,
+  canMaximize = true,
+}: PreviewPaneProps) {
+  const paneRef = useRef<HTMLDivElement>(null)
+  const [fetchedLink, setFetchedLink] = useState<{ id: string; link: PreviewLink } | null>(null)
+  const [errorState, setErrorState] = useState<{ id: string; message: string } | null>(null)
   const [showInfo, setShowInfo] = useState(false)
 
   const kind = useMemo(() => (entry ? kindOf(entry.name, entry.mime) : 'other'), [entry])
+  const index = useMemo(
+    () => (entry ? entries.findIndex((item) => item.id === entry.id) : -1),
+    [entries, entry],
+  )
+
+  // Resolve the link strictly for the current entry.id synchronously so a
+  // newly selected viewer never receives the previous file's URL for a frame.
+  const link: PreviewLink | null = entry
+    ? fetchedLink?.id === entry.id
+      ? fetchedLink.link
+      : getCachedLink(entry.id)
+    : null
+  const error: string | null = entry && errorState?.id === entry.id ? errorState.message : null
 
   useEffect(() => {
     if (!entry) return
-    let cancelled = false
-    setLink(null)
-    setError(null)
+    const cached = getCachedLink(entry.id)
+    if (cached) {
+      setFetchedLink({ id: entry.id, link: cached })
+      setErrorState(null)
+      return
+    }
 
-    // A media link is a short-lived, single-file token: <video>, <img> and a
-    // download anchor cannot send an Authorization header.
+    let cancelled = false
+    setErrorState(null)
+
     request<PreviewLink>(`/files/${entry.id}/link`)
       .then((next) => {
-        if (!cancelled) setLink(next)
+        setCachedLink(entry.id, next)
+        if (!cancelled) setFetchedLink({ id: entry.id, link: next })
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err))
+        if (!cancelled) {
+          setErrorState({
+            id: entry.id,
+            message: err instanceof Error ? err.message : String(err),
+          })
+        }
       })
 
     return () => {
@@ -99,82 +150,144 @@ export function PreviewModal({
 
   const step = useCallback(
     (delta: number) => {
-      if (entries.length < 2) return
-      const next = (index + delta + entries.length) % entries.length
-      onIndexChange(next)
+      if (entries.length < 2 || index < 0) return
+      const next = entries[(index + delta + entries.length) % entries.length]
+      if (next) onSelectEntry(next)
     },
-    [entries.length, index, onIndexChange],
+    [entries, index, onSelectEntry],
   )
 
+  // Scoped keyboard navigation: in full-screen mode it owns Escape and arrows;
+  // in split mode it only reacts when focus is inside the preview pane so it
+  // never steals keys from the file browser on the left.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Typing in the code viewer's search box should not page through files.
       const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
 
-      if (e.key === 'Escape') onClose()
-      else if (e.key === 'ArrowLeft') step(-1)
-      else if (e.key === 'ArrowRight') step(1)
-      else if (e.key === 'i' || e.key === 'I') setShowInfo((v) => !v)
+      const insidePane = paneRef.current?.contains(document.activeElement) ?? false
+      if (!maximized && !insidePane) return
+
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        if (maximized && onToggleMaximize) onToggleMaximize()
+        else onClose()
+      } else if (e.key === 'ArrowLeft' && (kind !== 'video' || e.altKey)) {
+        e.preventDefault()
+        step(-1)
+      } else if (e.key === 'ArrowRight' && (kind !== 'video' || e.altKey)) {
+        e.preventDefault()
+        step(1)
+      } else if ((e.key === 'i' || e.key === 'I') && entry) {
+        setShowInfo((v) => !v)
+      }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [onClose, step])
+  }, [entry, kind, maximized, onClose, onToggleMaximize, step])
 
-  if (!entry) return null
-
-  const Viewer = VIEWERS[kind]
+  const Viewer = entry ? VIEWERS[kind] : undefined
+  const canStep = entries.length > 1 && index >= 0
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-[var(--bg)] fade-in">
-      <header className="flex shrink-0 items-center gap-2 border-b border-[var(--line)] px-3 py-2 sm:px-4">
-        <EntryIcon name={entry.name} mime={entry.mime} isDir={false} size={17} />
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-medium">{entry.name}</h2>
-          <p className="truncate text-[11px] text-[var(--muted)]">
-            {formatBytes(entry.size)} · {formatDate(entry.modifiedAt)}
-            {entry.segmentCount && entry.segmentCount > 1 ? ` · ${entry.segmentCount} 卷` : ''}
-          </p>
-        </div>
+    <section
+      ref={paneRef}
+      tabIndex={-1}
+      aria-label="文件预览"
+      className={clsx(
+        'flex min-h-0 min-w-0 flex-col bg-[var(--bg)] outline-none',
+        maximized ? 'fixed inset-0 z-[60] fade-in' : 'h-full w-full',
+      )}
+    >
+      <header className="flex shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-[var(--line)] bg-[var(--bg)]/90 px-3 py-2 backdrop-blur">
+        {entry ? (
+          <div className="flex min-w-[8rem] flex-1 items-center gap-2">
+            <EntryIcon name={entry.name} mime={entry.mime} isDir={false} size={16} />
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate text-sm font-medium leading-tight" title={entry.name}>
+                {entry.name}
+              </h2>
+              <p className="truncate text-[11px] text-[var(--muted)]">
+                {formatBytes(entry.size)} · {formatDate(entry.modifiedAt)}
+                {entry.segmentCount && entry.segmentCount > 1 ? ` · ${entry.segmentCount} 卷` : ''}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="flex min-w-[6rem] flex-1 items-center gap-2 text-sm text-[var(--muted)]">
+            <Eye size={15} className="shrink-0 text-[var(--faint)]" />
+            <span className="truncate font-medium text-[var(--ink)]">预览</span>
+          </div>
+        )}
 
-        {entries.length > 1 && (
-          <span className="hidden shrink-0 text-xs tabular-nums text-[var(--faint)] sm:block">
-            {index + 1} / {entries.length}
-          </span>
-        )}
-        <IconButton
-          label="文件信息"
-          onClick={() => setShowInfo((v) => !v)}
-          className={clsx(showInfo && 'bg-[var(--sunk)]')}
-        >
-          <Info size={16} />
-        </IconButton>
-        {link && (
-          <IconButton label="新标签打开" onClick={() => window.open(link.url, '_blank')}>
-            <ExternalLink size={16} />
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {canStep && (
+            <div className="mr-0.5 flex shrink-0 items-center gap-0.5 rounded-[var(--radius-control)] border border-[var(--line)] px-0.5 py-0.5">
+              <button
+                type="button"
+                onClick={() => step(-1)}
+                aria-label="上一个文件"
+                title="上一个文件"
+                className="rounded p-1 text-[var(--muted)] transition-colors hover:bg-[var(--sunk)] hover:text-[var(--ink)]"
+              >
+                <ChevronLeft size={13} />
+              </button>
+              <span className="px-1 text-[11px] tabular-nums text-[var(--faint)]">
+                {index + 1}/{entries.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => step(1)}
+                aria-label="下一个文件"
+                title="下一个文件"
+                className="rounded p-1 text-[var(--muted)] transition-colors hover:bg-[var(--sunk)] hover:text-[var(--ink)]"
+              >
+                <ChevronRight size={13} />
+              </button>
+            </div>
+          )}
+
+          {entry && (
+            <>
+              <IconButton
+                label="文件信息"
+                onClick={() => setShowInfo((v) => !v)}
+                className={clsx('!p-1.5', showInfo && 'bg-[var(--sunk)] text-[var(--ink)]')}
+              >
+                <Info size={14} />
+              </IconButton>
+              {link && (
+                <IconButton label="新标签打开" onClick={() => window.open(link.url, '_blank')} className="!p-1.5">
+                  <ExternalLink size={14} />
+                </IconButton>
+              )}
+              <IconButton
+                label="下载"
+                onClick={() => (onDownload ? onDownload(entry) : link && window.open(link.download, '_blank'))}
+                className="!p-1.5"
+              >
+                <Download size={14} />
+              </IconButton>
+            </>
+          )}
+
+          {canMaximize && onToggleMaximize && (
+            <IconButton label={maximized ? '退出全屏预览' : '全屏预览'} onClick={onToggleMaximize} className="!p-1.5">
+              {maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            </IconButton>
+          )}
+
+          <IconButton label="关闭预览" onClick={onClose} className="!p-1.5">
+            <X size={15} />
           </IconButton>
-        )}
-        <IconButton
-          label="下载"
-          onClick={() => (onDownload ? onDownload(entry) : window.open(link?.download, '_blank'))}
-        >
-          <Download size={16} />
-        </IconButton>
-        <IconButton label="关闭" onClick={onClose}>
-          <X size={17} />
-        </IconButton>
+        </div>
       </header>
 
       <div className="relative flex min-h-0 flex-1">
-        {entries.length > 1 && (
-          <>
-            <NavButton side="left" onClick={() => step(-1)} />
-            <NavButton side="right" onClick={() => step(1)} />
-          </>
-        )}
-
         <div className="min-h-0 min-w-0 flex-1 overflow-auto">
-          {error ? (
+          {!entry ? (
+            <EmptyPreview />
+          ) : error ? (
             <Centered>
               <p className="text-sm text-[var(--color-danger)]">{error}</p>
             </Centered>
@@ -192,85 +305,99 @@ export function PreviewModal({
                 </Centered>
               }
             >
-              <Viewer entry={entry} link={link} />
+              <Viewer entry={entry} link={link} onDownload={onDownload} />
             </Suspense>
           )}
         </div>
 
-        {showInfo && <InfoPanel entry={entry} />}
+        {showInfo && entry && <InfoPanel entry={entry} onClose={() => setShowInfo(false)} />}
       </div>
-    </div>
+    </section>
   )
 }
 
-function NavButton({ side, onClick }: { side: 'left' | 'right'; onClick: () => void }) {
-  const Icon = side === 'left' ? ChevronLeft : ChevronRight
+function EmptyPreview() {
   return (
-    <button
-      onClick={onClick}
-      aria-label={side === 'left' ? '上一个' : '下一个'}
-      className={clsx(
-        'absolute top-1/2 z-10 hidden -translate-y-1/2 rounded-full border border-[var(--line)] bg-[var(--surface)]/90 p-2 shadow-sm backdrop-blur transition-opacity hover:bg-[var(--sunk)] sm:block',
-        side === 'left' ? 'left-3' : 'right-3',
-      )}
-    >
-      <Icon size={18} />
-    </button>
+    <Centered>
+      <div className="max-w-xs text-center">
+        <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-2xl bg-[var(--sunk)] text-[var(--faint)]">
+          <Eye size={22} />
+        </div>
+        <p className="text-sm font-medium text-[var(--ink)]">点击左侧文件即可在此预览</p>
+        <p className="mt-1.5 text-xs leading-relaxed text-[var(--muted)]">
+          图片与视频均支持鼠标滚轮缩放和放大后拖拽平移，拖动中间分割线可实时调整左右视图比例。
+        </p>
+      </div>
+    </Centered>
   )
 }
 
 function Centered({ children }: { children: React.ReactNode }) {
-  return <div className="flex h-full items-center justify-center p-8">{children}</div>
+  return <div className="flex h-full items-center justify-center p-6">{children}</div>
 }
 
-function InfoPanel({ entry }: { entry: Entry }) {
+function InfoPanel({ entry, onClose }: { entry: Entry; onClose: () => void }) {
   const [segments, setSegments] = useState<{ index: number; size: number; messageId: number }[]>([])
 
   useEffect(() => {
+    let cancelled = false
     void request<{ segments: { index: number; size: number; messageId: number }[] }>(
       `/files/${entry.id}/segments`,
     )
-      .then((r) => setSegments(r.segments))
-      .catch(() => setSegments([]))
+      .then((r) => {
+        if (!cancelled) setSegments(r.segments)
+      })
+      .catch(() => {
+        if (!cancelled) setSegments([])
+      })
+    return () => {
+      cancelled = true
+    }
   }, [entry.id])
 
   return (
-    <aside className="hidden w-72 shrink-0 overflow-y-auto border-l border-[var(--line)] p-4 lg:block">
-      <h3 className="mb-3 text-xs font-medium uppercase tracking-wide text-[var(--faint)]">
-        文件信息
-      </h3>
-      <dl className="space-y-2 text-sm">
-        <InfoRow label="大小" value={formatBytes(entry.size)} />
-        <InfoRow label="类型" value={entry.mime || '未知'} />
-        <InfoRow label="修改" value={formatDate(entry.modifiedAt)} />
-        <InfoRow label="创建" value={formatDate(entry.createdAt)} />
-        <InfoRow label="路径" value={entry.path} />
-      </dl>
+    <aside className="absolute inset-y-0 right-0 z-20 flex w-72 max-w-[85%] flex-col border-l border-[var(--line)] bg-[var(--surface)]/95 shadow-lg backdrop-blur slide-in-right">
+      <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-2.5">
+        <h3 className="text-xs font-medium uppercase tracking-wide text-[var(--faint)]">文件信息</h3>
+        <IconButton label="收起信息" onClick={onClose} className="!p-1">
+          <X size={14} />
+        </IconButton>
+      </div>
 
-      {segments.length > 1 && (
-        <div className="mt-5">
-          <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-[var(--faint)]">
-            <Layers size={12} />
-            存储分卷 ({segments.length})
-          </h3>
-          <p className="mb-2 text-xs leading-relaxed text-[var(--muted)]">
-            Telegram 单文件上限 2 GB，该文件已拆分为 {segments.length} 条消息存储。播放与下载时自动拼接。
-          </p>
-          <div className="space-y-1">
-            {segments.map((segment) => (
-              <div
-                key={segment.index}
-                className="flex items-center justify-between rounded-[var(--radius-control)] bg-[var(--sunk)] px-2.5 py-1.5 text-xs"
-              >
-                <span className="font-[family-name:var(--font-mono)] text-[var(--muted)]">
-                  #{String(segment.index).padStart(2, '0')}
-                </span>
-                <span className="tabular-nums text-[var(--muted)]">{formatBytes(segment.size)}</span>
-              </div>
-            ))}
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <dl className="space-y-2 text-sm">
+          <InfoRow label="大小" value={formatBytes(entry.size)} />
+          <InfoRow label="类型" value={entry.mime || '未知'} />
+          <InfoRow label="修改" value={formatDate(entry.modifiedAt)} />
+          <InfoRow label="创建" value={formatDate(entry.createdAt)} />
+          <InfoRow label="路径" value={entry.path} />
+        </dl>
+
+        {segments.length > 1 && (
+          <div className="mt-5">
+            <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-[var(--faint)]">
+              <Layers size={12} />
+              存储分卷 ({segments.length})
+            </h3>
+            <p className="mb-2 text-xs leading-relaxed text-[var(--muted)]">
+              Telegram 单文件上限 2 GB，该文件已拆分为 {segments.length} 条消息存储。播放与下载时自动拼接。
+            </p>
+            <div className="space-y-1">
+              {segments.map((segment) => (
+                <div
+                  key={segment.index}
+                  className="flex items-center justify-between rounded-[var(--radius-control)] bg-[var(--sunk)] px-2.5 py-1.5 text-xs"
+                >
+                  <span className="font-[family-name:var(--font-mono)] text-[var(--muted)]">
+                    #{String(segment.index).padStart(2, '0')}
+                  </span>
+                  <span className="tabular-nums text-[var(--muted)]">{formatBytes(segment.size)}</span>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </aside>
   )
 }
@@ -295,11 +422,32 @@ function Unsupported({
   link: PreviewLink
   onDownload?: (entry: Entry) => void
 }) {
+  const [segments, setSegments] = useState<{ index: number; size: number; messageId: number }[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    void request<{ segments: { index: number; size: number; messageId: number }[] }>(
+      `/files/${entry.id}/segments`,
+    )
+      .then((r) => {
+        if (!cancelled) setSegments(r.segments)
+      })
+      .catch(() => {
+        if (!cancelled) setSegments([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [entry.id])
+
   return (
     <Centered>
-      <div className="max-w-sm text-center">
-        <EntryIcon name={entry.name} mime={entry.mime} isDir={false} size={32} />
-        <p className="mt-4 text-sm text-[var(--muted)]">此文件格式不支持浏览器预览</p>
+      <div className="w-full max-w-sm text-center">
+        <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-[var(--sunk)]">
+          <EntryIcon name={entry.name} mime={entry.mime} isDir={false} size={30} />
+        </div>
+        <p className="mt-4 text-sm font-medium text-[var(--ink)] break-all">{entry.name}</p>
+        <p className="mt-1 text-xs text-[var(--muted)]">此文件格式不支持浏览器直接预览</p>
         <div className="mt-5 flex justify-center gap-2">
           <button
             className="btn btn-primary"
@@ -309,6 +457,14 @@ function Unsupported({
             下载 {formatBytes(entry.size)}
           </button>
         </div>
+
+        <dl className="mt-6 space-y-1.5 border-t border-[var(--line)] pt-4 text-left text-xs">
+          <InfoRow label="大小" value={formatBytes(entry.size)} />
+          <InfoRow label="类型" value={entry.mime || '未知'} />
+          <InfoRow label="修改" value={formatDate(entry.modifiedAt)} />
+          <InfoRow label="路径" value={entry.path} />
+          {segments.length > 1 && <InfoRow label="分卷数" value={`${segments.length} 卷`} />}
+        </dl>
       </div>
     </Centered>
   )

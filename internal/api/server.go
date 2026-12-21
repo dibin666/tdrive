@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"go.uber.org/zap"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/dibin/tdrive/internal/auth"
 	"github.com/dibin/tdrive/internal/config"
@@ -41,6 +42,10 @@ type Server struct {
 	// downloadRates times the staged downloads this process is copying, which
 	// is the only place their speed can be measured.
 	downloadRates *liveRates
+	// thumbGroup deduplicates concurrent thumbnail builds for the same file,
+	// and thumbSem bounds how many thumbnails decode in parallel.
+	thumbGroup singleflight.Group
+	thumbSem   chan struct{}
 }
 
 // SetPluginManager attaches the optional plugin management surface. It is a
@@ -70,6 +75,7 @@ func New(
 		accounts: accounts, index: idx, events: broker, log: log, setLogLevel: applyLogLevel,
 		progress:      newLiveUploadProgress(),
 		downloadRates: newLiveRates(),
+		thumbSem:      make(chan struct{}, 4),
 	}
 	wireRemoteProgress(driveSvc, broker, server.progress)
 	wireDownloadProgress(driveSvc, broker, server.downloadRates)
@@ -123,6 +129,8 @@ func (s *Server) Routes() http.Handler {
 		r.Use(s.requireFileAccess)
 		r.Get("/files/{id}/raw", s.handleRaw)
 		r.Head("/files/{id}/raw", s.handleRaw)
+		r.Get("/files/{id}/thumb", s.handleThumb)
+		r.Head("/files/{id}/thumb", s.handleThumb)
 		// One segment as a standalone object, which is what the split
 		// download mode fetches.
 		r.Get("/files/{id}/segments/{index}/raw", s.handleSegmentRaw)

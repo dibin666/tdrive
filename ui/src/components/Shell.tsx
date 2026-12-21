@@ -1,6 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { ArrowUpDown, Blocks, ChevronRight, FolderOpen, Moon, Settings as Cog, Sun } from 'lucide-react'
+import {
+  ArrowUpDown,
+  Blocks,
+  ChevronRight,
+  FolderOpen,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings as Cog,
+  Sun,
+} from 'lucide-react'
 import { api, uiRoute, type Entry } from '../lib/api'
 import { events } from '../lib/events'
 import { useApp } from '../app/context'
@@ -58,6 +68,25 @@ export function Shell({
 }) {
   const { theme, toggleTheme, plugins } = useApp()
   const [transfers, setTransfers] = useState<Transfer[]>([])
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('tdrive.sidebarCollapsed') === 'true'
+    } catch {
+      return false
+    }
+  })
+
+  const toggleSidebar = () => {
+    setCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('tdrive.sidebarCollapsed', String(next))
+      } catch {
+        /* private browsing */
+      }
+      return next
+    })
+  }
 
   useEffect(() => uploads.subscribe(setTransfers), [])
   const busy = transfers.filter((t) => t.state === 'uploading').length
@@ -67,10 +96,31 @@ export function Shell({
 
   return (
     <div className="flex h-full min-h-0 overflow-hidden">
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-[var(--line)] md:flex">
-        <div className="px-4 py-4">
-          <button onClick={() => onNavigate('/files')} className="text-left">
-            <Logo />
+      <aside
+        className={clsx(
+          'hidden shrink-0 flex-col border-r border-[var(--line)] transition-[width] duration-150 md:flex',
+          collapsed ? 'w-14' : 'w-60',
+        )}
+      >
+        <div
+          className={clsx(
+            'flex items-center py-3.5',
+            collapsed ? 'justify-center px-2' : 'justify-between px-4',
+          )}
+        >
+          {!collapsed && (
+            <button onClick={() => onNavigate('/files')} className="text-left">
+              <Logo />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'}
+            title={collapsed ? '展开侧边栏' : '收起侧边栏'}
+            className="rounded-[var(--radius-control)] p-1.5 text-[var(--faint)] transition-colors hover:bg-[var(--sunk)] hover:text-[var(--ink)]"
+          >
+            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
           </button>
         </div>
 
@@ -79,14 +129,21 @@ export function Shell({
             <button
               key={item.id}
               onClick={() => onNavigate(item.href)}
+              title={collapsed ? item.label : undefined}
               className={clsx(
-                'row w-full !justify-start text-sm',
+                'row w-full text-sm',
+                collapsed ? '!justify-center !px-0' : '!justify-start',
                 active === item.id && 'bg-[var(--sunk)] font-medium',
               )}
             >
-              <item.icon size={16} className={active === item.id ? 'text-[var(--color-clay)]' : 'text-[var(--faint)]'} />
-              {item.label}
-              {item.id === 'transfers' && busy > 0 && (
+              <span className="relative">
+                <item.icon size={16} className={active === item.id ? 'text-[var(--color-clay)]' : 'text-[var(--faint)]'} />
+                {collapsed && item.id === 'transfers' && busy > 0 && (
+                  <span className="absolute -right-1 -top-1 size-1.5 rounded-full bg-[var(--color-clay)]" />
+                )}
+              </span>
+              {!collapsed && item.label}
+              {!collapsed && item.id === 'transfers' && busy > 0 && (
                 <span className="ml-auto chip !bg-[var(--clay-soft)] !text-[var(--color-clay)] !border-transparent">
                   {busy}
                 </span>
@@ -102,9 +159,11 @@ export function Shell({
             them in. */}
         {openable.length > 0 && (
           <div className="mt-3 border-t border-[var(--line)] pt-3">
-            <div className="px-2 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-[var(--faint)]">
-              插件
-            </div>
+            {!collapsed && (
+              <div className="px-2 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-[var(--faint)]">
+                插件
+              </div>
+            )}
             <nav className="space-y-0.5 px-2">
               {openable.map((plugin) => {
                 const selected = active === `plugin:${plugin.id}`
@@ -112,8 +171,10 @@ export function Shell({
                   <button
                     key={plugin.id}
                     onClick={() => onNavigate(`/plugin/${encodeURIComponent(plugin.id)}`)}
+                    title={collapsed ? plugin.manifest.name : undefined}
                     className={clsx(
-                      'row w-full !justify-start text-sm',
+                      'row w-full text-sm',
+                      collapsed ? '!justify-center !px-0' : '!justify-start',
                       selected && 'bg-[var(--sunk)] font-medium',
                     )}
                   >
@@ -125,7 +186,7 @@ export function Shell({
                       size={16}
                       className={selected ? 'text-[var(--color-clay)]' : 'text-[var(--faint)]'}
                     />
-                    <span className="truncate">{plugin.manifest.name}</span>
+                    {!collapsed && <span className="truncate">{plugin.manifest.name}</span>}
                   </button>
                 )
               })}
@@ -134,13 +195,20 @@ export function Shell({
         )}
 
         <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-          <FolderTree currentPath={path} onNavigate={onNavigate} />
+          {!collapsed && <FolderTree currentPath={path} onNavigate={onNavigate} />}
         </div>
 
         <div className="border-t border-[var(--line)] p-2">
-          <button onClick={toggleTheme} className="row w-full !justify-start text-sm text-[var(--muted)]">
+          <button
+            onClick={toggleTheme}
+            title={theme === 'dark' ? '切换浅色' : '切换深色'}
+            className={clsx(
+              'row w-full text-sm text-[var(--muted)]',
+              collapsed ? '!justify-center !px-0' : '!justify-start',
+            )}
+          >
             {theme === 'dark' ? <Moon size={15} /> : <Sun size={15} />}
-            {theme === 'dark' ? '深色' : '浅色'}
+            {!collapsed && (theme === 'dark' ? '深色' : '浅色')}
           </button>
         </div>
       </aside>

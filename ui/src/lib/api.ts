@@ -71,6 +71,7 @@ export interface Entry {
   id: string
   segmentCount?: number
   status?: string
+  thumbUrl?: string
   modifiedAt: number
   createdAt: number
 }

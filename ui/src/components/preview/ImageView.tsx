@@ -1,142 +1,143 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { Maximize, Minus, Plus, RotateCw } from 'lucide-react'
+import { Maximize, Minus, Plus, RefreshCw, RotateCw } from 'lucide-react'
 import type { ViewerProps } from './PreviewModal'
-import { IconButton, Spinner } from '../primitives'
+import { Button, IconButton, Spinner } from '../primitives'
+import { useMediaZoom } from './useMediaZoom'
 
 /**
- * An image viewer with zoom and pan, because the common case for a drive full
- * of photos and scans is wanting to look closely at one, and a fixed-size
- * <img> makes that impossible.
- *
- * Zooming is anchored to the pointer rather than the centre, which is the
- * difference between "zoom in and then hunt for the thing you wanted" and
- * "zoom in on the thing you wanted".
+ * Image viewer with cursor-anchored wheel zoom, drag panning and rotation.
  */
-
-const MIN_SCALE = 0.1
-const MAX_SCALE = 16
-
 export default function ImageView({ entry, link }: ViewerProps) {
-  const containerRef = useRef<HTMLDivElement>(null)
-  const [scale, setScale] = useState(1)
-  const [offset, setOffset] = useState({ x: 0, y: 0 })
-  const [rotation, setRotation] = useState(0)
+  const imgRef = useRef<HTMLImageElement>(null)
   const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [retryTick, setRetryTick] = useState(0)
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null)
-  const dragging = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
 
-  const reset = useCallback(() => {
-    setScale(1)
-    setOffset({ x: 0, y: 0 })
-    setRotation(0)
-  }, [])
+  const zoom = useMediaZoom({ minScale: 0.1, maxScale: 16, resetKey: entry.id })
+  const src = retryTick > 0 ? `${link.url}&_r=${retryTick}` : link.url
 
   useEffect(() => {
-    setLoaded(false)
-    reset()
-  }, [entry.id, reset])
+    setRetryTick(0)
+  }, [entry.id])
 
-  const zoomAt = useCallback(
-    (factor: number, clientX?: number, clientY?: number) => {
-      const container = containerRef.current
-      setScale((prev) => {
-        const next = Math.max(MIN_SCALE, Math.min(MAX_SCALE, prev * factor))
-        if (container && clientX !== undefined && clientY !== undefined) {
-          const bounds = container.getBoundingClientRect()
-          // Keep the point under the cursor fixed while the scale changes.
-          const px = clientX - bounds.left - bounds.width / 2
-          const py = clientY - bounds.top - bounds.height / 2
-          const ratio = next / prev
-          setOffset((current) => ({
-            x: px - (px - current.x) * ratio,
-            y: py - (py - current.y) * ratio,
-          }))
-        }
-        return next
-      })
-    },
-    [],
-  )
-
-  const onWheel = (e: React.WheelEvent) => {
-    e.preventDefault()
-    zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY)
-  }
-
-  const onPointerDown = (e: React.PointerEvent) => {
-    if (scale <= 1) return
-    dragging.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y }
-    ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
-  }
-
-  const onPointerMove = (e: React.PointerEvent) => {
-    const drag = dragging.current
-    if (!drag) return
-    setOffset({ x: drag.ox + (e.clientX - drag.x), y: drag.oy + (e.clientY - drag.y) })
-  }
-
-  const onPointerUp = () => {
-    dragging.current = null
-  }
+  useEffect(() => {
+    const img = imgRef.current
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoaded(true)
+      setFailed(false)
+      setNatural({ width: img.naturalWidth, height: img.naturalHeight })
+    } else {
+      setLoaded(false)
+      setFailed(false)
+      setNatural(null)
+    }
+  }, [entry.id, src])
 
   return (
     <div className="flex h-full flex-col">
       <div
-        ref={containerRef}
-        onWheel={onWheel}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        onDoubleClick={(e) => (scale > 1 ? reset() : zoomAt(2.5, e.clientX, e.clientY))}
+        ref={zoom.stageRef}
+        {...zoom.stageHandlers}
         className={clsx(
-          'relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[var(--sunk)]',
-          scale > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in',
+          'relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[var(--sunk)] select-none',
+          zoom.transform.scale > 1
+            ? zoom.isDragging
+              ? 'cursor-grabbing'
+              : 'cursor-grab'
+            : 'cursor-zoom-in',
         )}
       >
-        {!loaded && (
-          <div className="absolute inset-0 flex items-center justify-center">
+        {!loaded && !failed && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
             <Spinner className="size-5" />
           </div>
         )}
-        <img
-          src={link.url}
-          alt={entry.name}
-          draggable={false}
-          onLoad={(e) => {
-            setLoaded(true)
-            setNatural({
-              width: e.currentTarget.naturalWidth,
-              height: e.currentTarget.naturalHeight,
-            })
-          }}
-          style={{
-            transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale}) rotate(${rotation}deg)`,
-            // Transitioning only when not dragging keeps panning responsive
-            // while a zoom step still animates.
-            transition: dragging.current ? 'none' : 'transform 140ms var(--ease-out-soft)',
-          }}
-          className="max-h-full max-w-full select-none object-contain"
-        />
+
+        {failed ? (
+          <div className="flex flex-col items-center gap-3 p-6 text-center">
+            <p className="text-sm text-[var(--muted)]">图片加载失败</p>
+            <Button
+              variant="outline"
+              icon={<RefreshCw size={14} />}
+              onClick={() => {
+                setFailed(false)
+                setLoaded(false)
+                setRetryTick((n) => n + 1)
+              }}
+            >
+              重试
+            </Button>
+          </div>
+        ) : (
+          <img
+            ref={imgRef}
+            key={`${entry.id}-${src}`}
+            src={src}
+            alt={entry.name}
+            draggable={false}
+            onLoad={(e) => {
+              setLoaded(true)
+              setFailed(false)
+              setNatural({
+                width: e.currentTarget.naturalWidth,
+                height: e.currentTarget.naturalHeight,
+              })
+            }}
+            onError={() => {
+              setLoaded(false)
+              setFailed(true)
+            }}
+            style={zoom.mediaStyle}
+            className={clsx(
+              'max-h-full max-w-full select-none object-contain transition-opacity duration-200',
+              loaded ? 'opacity-100' : 'opacity-0',
+            )}
+          />
+        )}
+
+        {zoom.isModified && (
+          <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-[var(--surface)]/90 px-2.5 py-1 text-xs shadow-sm backdrop-blur">
+            <span className="tabular-nums font-medium">{Math.round(zoom.transform.scale * 100)}%</span>
+            {zoom.transform.rotation !== 0 && (
+              <span className="tabular-nums text-[var(--muted)]">{zoom.transform.rotation}°</span>
+            )}
+            <button
+              type="button"
+              onClick={zoom.reset}
+              className="ml-0.5 rounded px-1 text-[11px] text-[var(--color-clay)] hover:bg-[var(--clay-soft)]"
+            >
+              重置
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1 border-t border-[var(--line)] px-3 py-1.5">
-        <IconButton label="缩小" onClick={() => zoomAt(1 / 1.4)}>
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-[var(--line)] bg-[var(--bg)] px-3 py-1.5">
+        <IconButton label="缩小" onClick={zoom.zoomOut}>
           <Minus size={15} />
         </IconButton>
-        <span className="w-14 text-center text-xs tabular-nums text-[var(--muted)]">
-          {Math.round(scale * 100)}%
-        </span>
-        <IconButton label="放大" onClick={() => zoomAt(1.4)}>
+        <button
+          type="button"
+          onClick={zoom.reset}
+          title="点击重置缩放"
+          className="w-14 rounded px-1 py-1 text-center text-xs tabular-nums text-[var(--muted)] transition-colors hover:bg-[var(--sunk)] hover:text-[var(--ink)]"
+        >
+          {Math.round(zoom.transform.scale * 100)}%
+        </button>
+        <IconButton label="放大" onClick={zoom.zoomIn}>
           <Plus size={15} />
         </IconButton>
-        <IconButton label="旋转" onClick={() => setRotation((r) => (r + 90) % 360)}>
+        <IconButton label="顺时针旋转 90°" onClick={zoom.rotateCW}>
           <RotateCw size={15} />
         </IconButton>
-        <IconButton label="适应窗口" onClick={reset}>
+        <IconButton label="适应窗口" onClick={zoom.reset}>
           <Maximize size={15} />
         </IconButton>
+        <span className="hidden pl-2 text-[11px] text-[var(--faint)] sm:inline">
+          滚轮缩放 · 放大后拖拽平移
+        </span>
         {natural && (
           <span className="ml-auto text-xs tabular-nums text-[var(--faint)]">
             {natural.width} × {natural.height}
