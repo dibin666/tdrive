@@ -90,7 +90,7 @@ export function PluginList({ onNavigate }: { onNavigate: (to: string) => void })
         </header>
 
         {openable.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] py-12 text-center">
+          <div className="flex flex-col items-center gap-3 py-16 text-center">
             <Blocks size={28} className="text-[var(--faint)]" />
             <p className="text-sm text-[var(--muted)]">
               {plugins.length === 0 ? '尚未安装任何插件。' : '已安装插件均无操作界面。'}
@@ -102,7 +102,7 @@ export function PluginList({ onNavigate }: { onNavigate: (to: string) => void })
             )}
           </div>
         ) : (
-          <div className="divide-y divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)]">
+          <div className="divide-y divide-[var(--line)] border-t border-[var(--line)]">
             {openable.map((plugin) => (
               <PluginRow
                 key={plugin.id}

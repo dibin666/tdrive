@@ -307,37 +307,65 @@ export function StorageAndTelegramPage({ onChanged }: { onChanged: () => Promise
   const activeStep = !hasCredentials ? 1 : !signedIn ? 2 : 3
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-7">
       {/* 1. Telegram Connection & Onboarding */}
       <Section
         icon={<Send size={17} />}
         title={
-          <span className="inline-flex items-center gap-2.5">
-            <span>Telegram 存储连接</span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--sunk)] px-2.5 py-0.5 text-xs font-medium text-[var(--ink)]">
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span className="whitespace-nowrap">Telegram 存储连接</span>
+            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--sunk)] px-2.5 py-0.5 text-xs font-medium text-[var(--ink)]">
               <StatusDot tone={conn.tone} />
-              {conn.label}
+              <span>{conn.label}</span>
             </span>
           </span>
         }
         description={conn.hint}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
+      >
+        {signedIn && (
+          <div className="flex flex-wrap gap-x-6 gap-y-2 rounded-xl bg-[var(--sunk)] px-4 py-3 text-xs">
+            <span className="text-[var(--muted)]">
+              账号 <strong className="ml-1 font-medium text-[var(--ink)]">{accountName || '—'}</strong>
+            </span>
+            {tg.phone && (
+              <span className="text-[var(--muted)]">
+                手机 <strong className="ml-1 font-medium text-[var(--ink)]">{tg.phone}</strong>
+              </span>
+            )}
+            <span className="text-[var(--muted)]">
+              节点 <strong className="ml-1 font-medium text-[var(--ink)]">{tg.dc ? `DC${tg.dc}` : '—'}</strong>
+            </span>
+            <span className="text-[var(--muted)]">
+              频道{' '}
+              <strong className="ml-1 font-medium text-[var(--ink)]">
+                {status?.channelTitle || (hasChannel ? '已配置' : '未指定')}
+              </strong>
+            </span>
+            <span className="text-[var(--muted)]">
+              Premium <strong className="ml-1 font-medium text-[var(--ink)]">{tg.premium ? '是' : '否'}</strong>
+            </span>
+          </div>
+        )}
+
+        {(hasChannel || hasCredentials || signedIn) && (
+          <div className={clsx('flex flex-wrap items-center gap-1.5', signedIn && 'mt-3')}>
             {hasChannel && signedIn && (
-              <Button icon={<Radio size={14} />} onClick={() => setShowChannelModal(true)}>
+              <Button size="sm" variant="tonal" icon={<Radio size={14} />} onClick={() => setShowChannelModal(true)}>
                 更换频道
               </Button>
             )}
-            <Button icon={<ArrowLeftRight size={14} />} onClick={() => setShowMigrationModal(true)}>
+            <Button size="sm" variant="ghost" icon={<ArrowLeftRight size={14} />} onClick={() => setShowMigrationModal(true)}>
               迁移
             </Button>
             {hasCredentials && (
-              <Button icon={<KeyRound size={14} />} onClick={() => setShowCredsModal(true)}>
+              <Button size="sm" variant="ghost" icon={<KeyRound size={14} />} onClick={() => setShowCredsModal(true)}>
                 凭据
               </Button>
             )}
             {hasCredentials && (
               <Button
+                size="sm"
+                variant="ghost"
                 icon={<RefreshCw size={14} />}
                 loading={reconnecting}
                 onClick={async () => {
@@ -360,6 +388,7 @@ export function StorageAndTelegramPage({ onChanged }: { onChanged: () => Promise
             )}
             {signedIn && (
               <Button
+                size="sm"
                 variant="danger"
                 icon={<LogOut size={14} />}
                 onClick={async () => {
@@ -382,31 +411,6 @@ export function StorageAndTelegramPage({ onChanged }: { onChanged: () => Promise
                 退出
               </Button>
             )}
-          </div>
-        }
-      >
-        {signedIn && (
-          <div className="flex flex-wrap gap-x-5 gap-y-2 rounded-xl bg-[var(--sunk)] px-4 py-3 text-xs">
-            <span className="text-[var(--muted)]">
-              账号 <strong className="ml-1 font-medium text-[var(--ink)]">{accountName || '—'}</strong>
-            </span>
-            {tg.phone && (
-              <span className="text-[var(--muted)]">
-                手机 <strong className="ml-1 font-medium text-[var(--ink)]">{tg.phone}</strong>
-              </span>
-            )}
-            <span className="text-[var(--muted)]">
-              节点 <strong className="ml-1 font-medium text-[var(--ink)]">{tg.dc ? `DC${tg.dc}` : '—'}</strong>
-            </span>
-            <span className="text-[var(--muted)]">
-              频道{' '}
-              <strong className="ml-1 font-medium text-[var(--ink)]">
-                {status?.channelTitle || (hasChannel ? '已配置' : '未指定')}
-              </strong>
-            </span>
-            <span className="text-[var(--muted)]">
-              Premium <strong className="ml-1 font-medium text-[var(--ink)]">{tg.premium ? '是' : '否'}</strong>
-            </span>
           </div>
         )}
 
@@ -448,7 +452,7 @@ export function StorageAndTelegramPage({ onChanged }: { onChanged: () => Promise
               })}
             </ol>
 
-            <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
+            <div className="pt-1">
               {activeStep === 1 && (
                 <CredentialsForm
                   settings={settings}
@@ -470,7 +474,6 @@ export function StorageAndTelegramPage({ onChanged }: { onChanged: () => Promise
         <AccountsSection
           hasChannel={hasChannel}
           onChanged={onChanged}
-          onSwitchChannel={hasChannel ? () => setShowChannelModal(true) : undefined}
         />
       )}
 
@@ -483,7 +486,7 @@ export function StorageAndTelegramPage({ onChanged }: { onChanged: () => Promise
         <div className="space-y-5">
           {stats && (
             <div className="space-y-2.5">
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
                 <Stat label="文件总数" value={stats.files.toLocaleString()} />
                 <Stat label="目录数" value={stats.dirs.toLocaleString()} />
                 <Stat label="存储分卷" value={stats.segments.toLocaleString()} />
@@ -574,10 +577,10 @@ export function StorageAndTelegramPage({ onChanged }: { onChanged: () => Promise
                   type="button"
                   onClick={() => patchDraft(preset.values)}
                   className={clsx(
-                    'rounded-2xl border p-3.5 text-left transition-colors',
+                    'rounded-xl p-3.5 text-left transition-colors',
                     active
-                      ? 'border-[var(--primary)] bg-[var(--selected-soft)]'
-                      : 'border-[var(--line)] bg-[var(--surface)] hover:border-[var(--line-strong)] hover:bg-[var(--hover)]',
+                      ? 'bg-[var(--selected-soft)] ring-1 ring-inset ring-[var(--primary)]'
+                      : 'bg-[var(--sunk)] hover:bg-[var(--hover)]',
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">

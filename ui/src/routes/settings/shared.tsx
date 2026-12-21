@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 
-/** Section is the clean Material 3 outlined card every settings block sits in. */
+/** Section renders a clean flat settings block separated by a hairline divider instead of nested bordered cards. */
 export function Section({
   icon,
   title,
@@ -20,17 +20,17 @@ export function Section({
   return (
     <section
       className={clsx(
-        'rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-5.5',
+        'border-b border-[var(--line)] pb-7 last:border-b-0 last:pb-0',
         className,
       )}
     >
-      <header className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-start">
+      <header className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2.5">
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
           {icon && <span className="mt-0.5 shrink-0 text-[var(--muted)]">{icon}</span>}
           <div className="min-w-0 flex-1">
-            <h2 className="text-base font-medium text-[var(--ink)]">{title}</h2>
+            <h2 className="text-[15px] font-medium leading-snug text-[var(--ink)]">{title}</h2>
             {description && (
-              <p className="mt-0.5 text-xs leading-relaxed text-[var(--muted)]">{description}</p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--muted)]">{description}</p>
             )}
           </div>
         </div>
@@ -54,16 +54,16 @@ export function Stat({
 }) {
   return (
     <div className="rounded-xl bg-[var(--sunk)] px-3.5 py-3">
-      <div className="text-xs text-[var(--faint)]">{label}</div>
+      <div className="truncate text-xs text-[var(--faint)]">{label}</div>
       <div
         className={clsx(
-          'mt-1 text-lg font-normal tabular-nums',
+          'mt-1 whitespace-nowrap text-base font-medium tabular-nums',
           accent ? 'text-[var(--primary)]' : 'text-[var(--ink)]',
         )}
       >
         {value}
       </div>
-      {hint && <div className="mt-0.5 text-[11px] text-[var(--faint)]">{hint}</div>}
+      {hint && <div className="mt-0.5 truncate text-[11px] text-[var(--faint)]">{hint}</div>}
     </div>
   )
 }

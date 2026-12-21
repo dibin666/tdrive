@@ -102,11 +102,11 @@ export function AccountsSection({
       actions={
         <div className="flex flex-wrap gap-2">
           {hasChannel && onSwitchChannel && (
-            <Button icon={<Radio size={14} />} onClick={onSwitchChannel}>
+            <Button size="sm" variant="ghost" icon={<Radio size={14} />} onClick={onSwitchChannel}>
               切换频道
             </Button>
           )}
-          <Button icon={<Plus size={14} />} onClick={() => setAdding(true)}>
+          <Button size="sm" variant="tonal" icon={<Plus size={14} />} onClick={() => setAdding(true)}>
             添加账号
           </Button>
         </div>
@@ -115,7 +115,7 @@ export function AccountsSection({
       {accounts === null ? (
         <Spinner />
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-3">
           {accounts.map((account) => (
             <AccountCard
               key={account.id}
@@ -326,35 +326,71 @@ function AccountCard({
   return (
     <div
       className={clsx(
-        'rounded-2xl border border-[var(--line)] p-4 transition-colors',
+        'rounded-xl bg-[var(--sunk)]/75 p-4 transition-colors',
         !account.enabled && 'opacity-60',
       )}
     >
       <div className="flex items-start gap-3">
-        <span className="mt-1 shrink-0">
+        <span className="mt-1.5 shrink-0">
           <StatusDot tone={tone} />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium">
-              {account.label || `api_id ${account.appId}`}
-            </span>
-            {account.isPrimary && (
-              <span className="rounded-full bg-[var(--sunk)] px-1.5 py-0.5 text-[10px] text-[var(--muted)]">
-                主账号
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="text-sm font-medium text-[var(--ink)]">
+                {account.label || `api_id ${account.appId}`}
               </span>
-            )}
-            {uploadExhausted && (
-              <span className="rounded-full bg-[var(--color-danger)]/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-danger)]">
-                上传配额已耗尽
-              </span>
-            )}
-            {downloadExhausted && (
-              <span className="rounded-full bg-[var(--color-danger)]/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-danger)]">
-                下载配额已耗尽
-              </span>
-            )}
+              {account.isPrimary && (
+                <span className="chip !bg-[var(--surface)]">主账号</span>
+              )}
+              {uploadExhausted && (
+                <span className="rounded-full bg-[var(--color-danger)]/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-danger)]">
+                  上传配额已耗尽
+                </span>
+              )}
+              {downloadExhausted && (
+                <span className="rounded-full bg-[var(--color-danger)]/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-danger)]">
+                  下载配额已耗尽
+                </span>
+              )}
+            </div>
+
+            {/* Compact Action Bar */}
+            <div className="flex flex-wrap items-center gap-0.5">
+              <Button size="sm" variant="ghost" icon={<SlidersHorizontal size={13} />} disabled={busy} onClick={onQuota}>
+                配额
+              </Button>
+              <Button size="sm" variant="ghost" icon={<Globe size={13} />} disabled={busy} onClick={onProxy}>
+                代理
+              </Button>
+              {hasChannel && account.status.state === 'ready' && (
+                <Button size="sm" variant="ghost" icon={<RefreshCw size={13} />} loading={busy} onClick={onCheck}>
+                  检测频道
+                </Button>
+              )}
+              {needsChannel && (
+                <>
+                  <Button size="sm" variant="tonal" icon={<Radio size={13} />} loading={busy} onClick={onJoin}>
+                    加入存储频道
+                  </Button>
+                  <Button size="sm" variant="ghost" icon={<Hash size={13} />} disabled={busy} onClick={onPickChannel}>
+                    手动选择频道
+                  </Button>
+                </>
+              )}
+              {!account.isPrimary && (
+                <>
+                  <Button size="sm" variant="ghost" icon={<RefreshCw size={13} />} loading={busy} onClick={onToggle}>
+                    {account.enabled ? '停用' : '启用'}
+                  </Button>
+                  <Button size="sm" variant="danger" icon={<Trash2 size={13} />} loading={busy} onClick={onRemove}>
+                    删除
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
+
           <p className="mt-0.5 text-xs text-[var(--muted)]">{label}</p>
 
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--muted)]">
@@ -367,9 +403,9 @@ function AccountCard({
             </span>
           </div>
 
-          {/* Daily Quota Section */}
-          <div className="@container mt-3 rounded-xl bg-[var(--sunk)] p-3.5">
-            <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2">
+          {/* Daily Quota Section (flat hairline divider, no nested card) */}
+          <div className="@container mt-3.5 border-t border-[var(--line)] pt-3">
+            <div className="grid grid-cols-1 gap-4 @lg:grid-cols-2">
               {/* Upload Quota */}
               <div className="min-w-0 space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-xs">
@@ -379,16 +415,16 @@ function AccountCard({
                   </span>
                   {account.uploadDailyQuota > 0 ? (
                     uploadExhausted ? (
-                      <span className="rounded bg-[var(--color-danger)]/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-danger)] shrink-0">
+                      <span className="shrink-0 rounded bg-[var(--color-danger)]/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-danger)]">
                         已耗尽
                       </span>
                     ) : (
-                      <span className="text-[11px] text-[var(--muted)] shrink-0">
+                      <span className="shrink-0 text-[11px] text-[var(--muted)]">
                         剩余 <span className="font-medium text-[var(--ink)]">{formatBytes(account.uploadRemainingToday)}</span>
                       </span>
                     )
                   ) : (
-                    <span className="text-[11px] text-[var(--faint)] shrink-0">不限</span>
+                    <span className="shrink-0 text-[11px] text-[var(--faint)]">不限</span>
                   )}
                 </div>
 
@@ -422,16 +458,16 @@ function AccountCard({
                   </span>
                   {account.downloadDailyQuota > 0 ? (
                     downloadExhausted ? (
-                      <span className="rounded bg-[var(--color-danger)]/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-danger)] shrink-0">
+                      <span className="shrink-0 rounded bg-[var(--color-danger)]/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-danger)]">
                         已耗尽
                       </span>
                     ) : (
-                      <span className="text-[11px] text-[var(--muted)] shrink-0">
+                      <span className="shrink-0 text-[11px] text-[var(--muted)]">
                         剩余 <span className="font-medium text-[var(--ink)]">{formatBytes(account.downloadRemainingToday)}</span>
                       </span>
                     )
                   ) : (
-                    <span className="text-[11px] text-[var(--faint)] shrink-0">不限</span>
+                    <span className="shrink-0 text-[11px] text-[var(--faint)]">不限</span>
                   )}
                 </div>
 
@@ -457,48 +493,10 @@ function AccountCard({
               </div>
             </div>
 
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-[var(--line)] pt-2 text-[10px] text-[var(--faint)]">
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] text-[var(--faint)]">
               <span>每日按 UTC 0 点重置（UTC {account.quotaDate || '当日'}）</span>
               {resetCountdown && <span className="shrink-0">{resetCountdown}</span>}
             </div>
-          </div>
-
-          {/* Action Buttons */}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button icon={<SlidersHorizontal size={14} />} disabled={busy} onClick={onQuota}>
-              配额
-            </Button>
-            <Button icon={<Globe size={14} />} disabled={busy} onClick={onProxy}>
-              代理
-            </Button>
-            {hasChannel && account.status.state === 'ready' && (
-              <Button icon={<RefreshCw size={14} />} loading={busy} onClick={onCheck}>
-                检测频道
-              </Button>
-            )}
-            {needsChannel && (
-              <>
-                <Button icon={<Radio size={14} />} loading={busy} onClick={onJoin}>
-                  加入存储频道
-                </Button>
-                {/* The way out when the automatic join cannot work, and the way
-                    in for an account somebody already added in a Telegram
-                    client. */}
-                <Button icon={<Hash size={14} />} disabled={busy} onClick={onPickChannel}>
-                  手动选择频道
-                </Button>
-              </>
-            )}
-            {!account.isPrimary && (
-              <>
-                <Button icon={<RefreshCw size={14} />} loading={busy} onClick={onToggle}>
-                  {account.enabled ? '停用' : '启用'}
-                </Button>
-                <Button variant="danger" icon={<Trash2 size={14} />} loading={busy} onClick={onRemove}>
-                  删除
-                </Button>
-              </>
-            )}
           </div>
         </div>
       </div>

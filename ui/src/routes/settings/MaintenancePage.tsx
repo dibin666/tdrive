@@ -33,7 +33,7 @@ const ACTION_LABELS: Record<string, string> = {
 
 export function MaintenancePage() {
   return (
-    <div className="space-y-4">
+    <div className="space-y-7">
       <IndexSection />
       <AuditSection />
     </div>
@@ -164,8 +164,8 @@ function AuditSection() {
             </option>
           ))}
         </Select>
-        <label className="search-pill !h-9 min-w-44 flex-1 sm:max-w-60 sm:flex-none">
-          <Search size={14} className="shrink-0 text-[var(--muted)]" />
+        <label className="search-field min-w-44 flex-1 sm:max-w-60 sm:flex-none">
+          <Search size={14} className="shrink-0 text-[var(--faint)]" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -182,7 +182,7 @@ function AuditSection() {
       ) : entries.length === 0 ? (
         <p className="py-6 text-center text-xs text-[var(--muted)]">无匹配记录</p>
       ) : (
-        <div className="max-h-[28rem] overflow-auto rounded-xl border border-[var(--line)]">
+        <div className="max-h-[28rem] overflow-auto border-t border-[var(--line)]">
           <table className="w-full text-xs">
             <thead className="sticky top-0 bg-[var(--sunk)]">
               <tr className="border-b border-[var(--line)] text-left text-[11px] text-[var(--muted)]">

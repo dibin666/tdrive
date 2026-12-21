@@ -74,8 +74,8 @@ export function Settings({ onNavigate }: { onNavigate: (to: string) => void }) {
       </aside>
 
       {/* Main Content Scroll Area */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
-        <div className="max-w-3xl space-y-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-9 sm:py-7">
+        <div className="max-w-4xl">
           {tab === 'general' && <GeneralPage webdavPath={status?.webdavPath} />}
           {tab === 'storage' && isAdmin && <StorageAndTelegramPage onChanged={refreshStatus} />}
           {tab === 'users' && isAdmin && <UsersPage currentUserId={user?.id ?? ''} />}

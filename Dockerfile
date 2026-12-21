@@ -7,7 +7,7 @@ RUN corepack enable
 
 # Dependencies are copied on their own so a source-only change does not
 # reinstall them.
-COPY ui/package.json ui/pnpm-lock.yaml* ./
+COPY ui/package.json ui/pnpm-lock.yaml* ui/pnpm-workspace.yaml* ./
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile
 
@@ -19,7 +19,7 @@ RUN pnpm build
 # driver is pure Go, so producing an arm64 binary on an amd64 runner is an
 # ordinary compile — no QEMU, which would otherwise turn a one-minute build
 # into fifteen.
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 
 WORKDIR /src
 

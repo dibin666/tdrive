@@ -552,8 +552,8 @@ function StoreDrawer({
   return (
     <Drawer open={open} onClose={onClose} title="插件商店" width="sm:max-w-lg">
       <div className="space-y-4">
-        <label className="search-pill !h-10 w-full">
-          <Search size={15} className="shrink-0 text-[var(--muted)]" />
+        <label className="search-field !h-10 w-full">
+          <Search size={15} className="shrink-0 text-[var(--faint)]" />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -566,9 +566,9 @@ function StoreDrawer({
         ) : items.length === 0 ? (
           <div className="py-8 text-center text-sm text-[var(--muted)]">未找到匹配插件</div>
         ) : (
-          <div className="space-y-2">
+          <div className="divide-y divide-[var(--line)]">
             {items.map((item) => (
-              <div key={item.id} className="panel flex items-center gap-3 p-3">
+              <div key={item.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span className="truncate text-sm font-medium">{item.name}</span>

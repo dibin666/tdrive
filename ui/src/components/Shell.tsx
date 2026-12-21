@@ -45,11 +45,13 @@ const MOBILE_NAV: NavItem[] = [...NAV, PLUGIN_TAB]
 export function Shell({
   active,
   path,
+  filesHref = '/files',
   onNavigate,
   children,
 }: {
   active: Nav
   path: string
+  filesHref?: string
   onNavigate: (to: string) => void
   children: ReactNode
 }) {
@@ -99,7 +101,7 @@ export function Shell({
   const hasQuickCreate = canUpload || canMkdir || canRemote
 
   const triggerQuickAction = (action: QuickFileAction) => {
-    if (active !== 'files') onNavigate('/files')
+    if (active !== 'files') onNavigate(filesHref)
     requestFileAction(action)
   }
 
@@ -131,15 +133,11 @@ export function Shell({
     openAnchorMenu(anchor, items, { align: 'left' })
   }
 
-  // Storage footer values: user quota if capped, otherwise live drive totals.
+  // Storage footer values: user quota if explicitly capped, otherwise live drive totals.
   const quotaSet = (user?.quotaBytes ?? 0) > 0
   const usedBytes = quotaSet ? (user?.usedBytes ?? 0) : (stats?.totalBytes ?? user?.usedBytes ?? 0)
   const fileCount = quotaSet ? (user?.fileCount ?? 0) : (stats?.files ?? user?.fileCount ?? 0)
-  const quotaPct = quotaSet
-    ? Math.min(100, (usedBytes / (user?.quotaBytes || 1)) * 100)
-    : usedBytes > 0
-      ? 35
-      : 0
+  const quotaPct = quotaSet ? Math.min(100, (usedBytes / (user?.quotaBytes || 1)) * 100) : 0
 
   const tgState = status?.telegram.state
   const tgDotClass =
@@ -193,7 +191,7 @@ export function Shell({
             <>
               <button
                 type="button"
-                onClick={() => onNavigate('/files')}
+                onClick={() => onNavigate(filesHref)}
                 className="cursor-pointer text-left"
               >
                 <Logo />
@@ -238,7 +236,7 @@ export function Shell({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onNavigate(item.href)}
+                onClick={() => onNavigate(item.id === 'files' ? filesHref : item.href)}
                 title={collapsed ? item.label : undefined}
                 data-active={isSelected ? 'true' : 'false'}
                 className={clsx(
@@ -320,16 +318,23 @@ export function Shell({
                   </span>
                 ) : null}
               </div>
-              <div className="my-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--line)]">
-                <div
-                  className={clsx(
-                    'h-full rounded-full transition-[width] duration-300',
-                    quotaSet && quotaPct >= 90 ? 'bg-[var(--color-danger)]' : 'bg-[var(--primary)]',
-                  )}
-                  style={{ width: `${quotaPct}%` }}
-                />
-              </div>
-              <div className="flex items-center justify-between text-[11px] tabular-nums text-[var(--faint)]">
+              {quotaSet && (
+                <div className="my-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--line)]">
+                  <div
+                    className={clsx(
+                      'h-full rounded-full transition-[width] duration-300',
+                      quotaPct >= 90 ? 'bg-[var(--color-danger)]' : 'bg-[var(--primary)]',
+                    )}
+                    style={{ width: `${quotaPct}%` }}
+                  />
+                </div>
+              )}
+              <div
+                className={clsx(
+                  'flex items-center justify-between text-[11px] tabular-nums text-[var(--faint)]',
+                  !quotaSet && 'mt-1.5',
+                )}
+              >
                 <span>
                   {quotaSet
                     ? `${formatBytes(usedBytes)} / ${formatBytes(user?.quotaBytes ?? 0)}`
@@ -375,7 +380,7 @@ export function Shell({
 
       {/* Main Content Workspace Sheet (Signature Google Drive Rounded Surface) */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col md:py-2.5 md:pr-3">
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--surface)] pb-16 md:rounded-[16px] md:border md:border-[var(--line)] md:pb-0">
+        <main className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--surface)] pb-16 md:rounded-[16px] md:border md:border-[var(--line)] md:pb-0">
           {children}
         </main>
       </div>
@@ -391,7 +396,7 @@ export function Shell({
             <button
               key={item.id}
               type="button"
-              onClick={() => onNavigate(item.href)}
+              onClick={() => onNavigate(item.id === 'files' ? filesHref : item.href)}
               className="flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium transition-colors"
             >
               <span

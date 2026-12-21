@@ -29,7 +29,6 @@ import {
   Rows3,
   Trash2,
   Upload,
-  X,
 } from 'lucide-react'
 import {
   api,
@@ -75,7 +74,6 @@ const MIN_FILES_PX = 260
 const MIN_PREVIEW_PX = 300
 const DEFAULT_PREVIEW_RATIO = 0.44
 const MIN_COMFORTABLE_COL_PX = 215
-const HIDDEN_RAIL_PX = 44
 const THUMB_MIN_PX = 96
 const THUMB_MAX_PX = 280
 const THUMB_DEFAULT_PX = 168
@@ -146,7 +144,15 @@ function useMediaQuery(query: string): boolean {
   return matches
 }
 
-export function Files({ path, onNavigate }: { path: string; onNavigate: (to: string) => void }) {
+export function Files({
+  path,
+  active = true,
+  onNavigate,
+}: {
+  path: string
+  active?: boolean
+  onNavigate: (to: string) => void
+}) {
   const { status, user, pendingFileAction, consumeFileAction } = useApp()
   const isWide = useMediaQuery('(min-width: 768px)')
 
@@ -248,9 +254,11 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
   useEffect(() => {
     const el = workspaceRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    setContainerWidth(el.clientWidth)
+    if (el.clientWidth > 0) setContainerWidth(el.clientWidth)
     const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) setContainerWidth(entry.contentRect.width)
+      for (const entry of entries) {
+        if (entry.contentRect.width > 0) setContainerWidth(entry.contentRect.width)
+      }
     })
     observer.observe(el)
     return () => observer.disconnect()
@@ -259,9 +267,11 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
   useEffect(() => {
     const el = leftPaneRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    setLeftPaneWidth(el.clientWidth)
+    if (el.clientWidth > 0) setLeftPaneWidth(el.clientWidth)
     const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) setLeftPaneWidth(entry.contentRect.width)
+      for (const entry of entries) {
+        if (entry.contentRect.width > 0) setLeftPaneWidth(entry.contentRect.width)
+      }
     })
     observer.observe(el)
     return () => observer.disconnect()
@@ -288,9 +298,8 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
     let visible = candidates
 
     if (leftPaneWidth > 0 && candidates.length > 1) {
-      const usableNow = leftPaneWidth - (manualSet.size > 0 ? HIDDEN_RAIL_PX : 0)
-      if (candidates.length * MIN_COMFORTABLE_COL_PX > usableNow) {
-        const maxFit = Math.max(1, Math.floor((leftPaneWidth - HIDDEN_RAIL_PX) / MIN_COMFORTABLE_COL_PX))
+      if (candidates.length * MIN_COMFORTABLE_COL_PX > leftPaneWidth) {
+        const maxFit = Math.max(1, Math.floor(leftPaneWidth / MIN_COMFORTABLE_COL_PX))
         if (candidates.length > maxFit) {
           let start = candidates.length - maxFit
           const activeIdx = candidates.indexOf(activeColumnPath)
@@ -674,6 +683,7 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
   )
 
   useEffect(() => {
+    if (!active) return
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
@@ -731,6 +741,7 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [
+    active,
     activeSelection,
     batchRenaming,
     canDelete,
@@ -754,7 +765,7 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
       const parent = path.slice(0, path.lastIndexOf('/')) || '/'
       onNavigate(`/files${parent === '/' ? '' : parent}`)
     },
-    !isWide,
+    !isWide && active,
   )
 
   const viewForPath = useCallback(
@@ -885,8 +896,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
 
   const breadcrumbs = useMemo(() => buildBreadcrumbs(path), [path])
   const showColumnHeaders = isNestedActive && chainPaths.length > 1
-  const currentSelCount = activeSelection?.api.size ?? 0
-  const currentSelItems = activeSelection?.api.selectedItems ?? []
 
   return (
     <div
@@ -926,18 +935,18 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
           canRemote={canRemote}
         />
 
-        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-          {isNestedActive && effectiveLayers.hidden.length > 0 && (
-            <HiddenLayersRail
-              hiddenPaths={effectiveLayers.hidden}
-              autoHiddenSet={effectiveLayers.autoHiddenSet}
-              manualHiddenCount={effectiveLayers.manualHiddenCount}
-              chainPaths={chainPaths}
-              onUnhide={unhideLayer}
-              onUnhideAll={unhideAllLayers}
-            />
-          )}
+        {isNestedActive && effectiveLayers.hidden.length > 0 && (
+          <HiddenLayersBar
+            hiddenPaths={effectiveLayers.hidden}
+            autoHiddenSet={effectiveLayers.autoHiddenSet}
+            manualHiddenCount={effectiveLayers.manualHiddenCount}
+            chainPaths={chainPaths}
+            onUnhide={unhideLayer}
+            onUnhideAll={unhideAllLayers}
+          />
+        )}
 
+        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
           <div ref={columnsScrollRef} className="flex min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
             {effectiveLayers.visible.map((colPath) => {
               const depth = chainPaths.indexOf(colPath)
@@ -983,29 +992,6 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
             })}
           </div>
         </div>
-
-        {currentSelCount > 0 && activeSelection && (
-          <SelectionBar
-            count={currentSelCount}
-            allSelected={currentSelCount === activeSelection.entries.length}
-            entries={currentSelItems}
-            onSelectAll={() =>
-              currentSelCount === activeSelection.entries.length
-                ? activeSelection.api.clear()
-                : activeSelection.api.selectAll()
-            }
-            onClear={activeSelection.api.clear}
-            onRename={() => setRenaming(currentSelItems[0] ?? null)}
-            onBatchRename={() => setBatchRenaming(currentSelItems)}
-            onMove={() => setMoving([...activeSelection.api.selected])}
-            onDownload={() => currentSelItems.filter((e) => !e.isDir).forEach((e) => void quickDownload(e))}
-            onDelete={() => void remove(currentSelItems)}
-            canRename={canRename}
-            canMove={canMove}
-            canDownload={canDownload}
-            canDelete={canDelete}
-          />
-        )}
       </div>
 
       {showSplitPreview && (
@@ -1112,7 +1098,7 @@ export function Files({ path, onNavigate }: { path: string; onNavigate: (to: str
   )
 }
 
-function HiddenLayersRail({
+function HiddenLayersBar({
   hiddenPaths,
   autoHiddenSet,
   manualHiddenCount,
@@ -1128,22 +1114,15 @@ function HiddenLayersRail({
   onUnhideAll: () => void
 }) {
   return (
-    <aside
-      aria-label="已隐藏目录层"
-      className="flex w-11 shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-r border-[var(--line)] bg-[var(--sunk)]/65 px-1 py-2"
+    <div
+      role="region"
+      aria-label="已收起目录层"
+      className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[var(--line)] bg-[var(--sunk)]/55 px-3 py-1.5 sm:px-4"
     >
-      {manualHiddenCount > 1 && (
-        <button
-          type="button"
-          onClick={onUnhideAll}
-          title={`展开全部 ${manualHiddenCount} 个手动隐藏层`}
-          aria-label="展开全部已隐藏层"
-          className="flex w-8 shrink-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] py-1.5 text-[10px] font-medium text-[var(--primary)] transition-colors hover:border-[var(--primary)] hover:bg-[var(--selected-soft)]"
-        >
-          <ChevronsRight size={13} />
-          <span className="tabular-nums">{manualHiddenCount}</span>
-        </button>
-      )}
+      <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-[var(--faint)]">
+        <PanelLeftOpen size={12} />
+        已收起
+      </span>
 
       {hiddenPaths.map((colPath) => {
         const depth = chainPaths.indexOf(colPath) + 1
@@ -1157,31 +1136,37 @@ function HiddenLayersRail({
             title={
               isAuto
                 ? `空间不足自动收起第 ${depth} 层：${colPath === '/' ? '全部文件' : colPath}`
-                : `点击显示第 ${depth} 层：${colPath === '/' ? '全部文件' : colPath}`
+                : `点击展开第 ${depth} 层：${colPath === '/' ? '全部文件' : colPath}`
             }
-            aria-label={`显示已隐藏目录层 ${label}`}
+            aria-label={`展开已收起目录层 ${label}`}
             className={clsx(
-              'group/tab flex w-8 shrink-0 cursor-pointer flex-col items-center gap-1.5 rounded-lg border px-1 py-2 text-[var(--muted)] transition-colors hover:border-[var(--primary)] hover:bg-[var(--selected-soft)] hover:text-[var(--ink)]',
+              'group/tab inline-flex h-7 max-w-44 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs text-[var(--muted)] transition-colors hover:bg-[var(--selected-soft)] hover:text-[var(--primary)]',
               isAuto
-                ? 'border-dashed border-[var(--line-strong)] bg-[var(--surface)]/80'
-                : 'border-[var(--line)] bg-[var(--surface)]',
+                ? 'border border-dashed border-[var(--line-strong)] bg-[var(--surface)]/80'
+                : 'bg-[var(--surface)]',
             )}
           >
-            <PanelLeftOpen
-              size={12}
-              className="shrink-0 text-[var(--faint)] transition-colors group-hover/tab:text-[var(--primary)]"
-            />
-            <span className="text-[10px] font-medium tabular-nums text-[var(--faint)]">L{depth}</span>
-            <span
-              className="max-h-28 overflow-hidden text-ellipsis whitespace-nowrap text-xs font-medium tracking-wider"
-              style={{ writingMode: 'vertical-rl' }}
-            >
-              {label}
+            <span className="shrink-0 text-[10px] font-medium tabular-nums text-[var(--faint)] group-hover/tab:text-[var(--primary)]">
+              L{depth}
             </span>
+            <span className="truncate font-medium">{label}</span>
           </button>
         )
       })}
-    </aside>
+
+      {manualHiddenCount > 1 && (
+        <button
+          type="button"
+          onClick={onUnhideAll}
+          title={`展开全部 ${manualHiddenCount} 个手动收起层`}
+          aria-label="展开全部已收起层"
+          className="ml-auto inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 text-xs font-medium text-[var(--primary)] transition-colors hover:bg-[var(--selected-soft)]"
+        >
+          <ChevronsRight size={13} />
+          <span>展开全部</span>
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -1402,90 +1387,6 @@ function Toolbar({
             上传
           </Button>
         )}
-      </div>
-    </div>
-  )
-}
-
-function SelectionBar({
-  count,
-  allSelected,
-  entries,
-  onSelectAll,
-  onClear,
-  onRename,
-  onBatchRename,
-  onMove,
-  onDownload,
-  onDelete,
-  canRename,
-  canMove,
-  canDownload,
-  canDelete,
-}: {
-  count: number
-  allSelected: boolean
-  entries: Entry[]
-  onSelectAll: () => void
-  onClear: () => void
-  onRename: () => void
-  onBatchRename: () => void
-  onMove: () => void
-  onDownload: () => void
-  onDelete: () => void
-  canRename: boolean
-  canMove: boolean
-  canDownload: boolean
-  canDelete: boolean
-}) {
-  const files = entries.filter((e) => !e.isDir)
-  return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-3">
-      <div
-        style={{ boxShadow: 'var(--elev-2)' }}
-        className="rise-in pointer-events-auto flex h-11.5 w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[var(--line-strong)] bg-[var(--surface-elevated)] pl-4 pr-2"
-      >
-        <span className="mr-1 shrink-0 text-[13px] font-medium text-[var(--primary)]">
-          已选 {count} 项
-        </span>
-        <div className="mx-1 h-5 w-px shrink-0 bg-[var(--line)]" />
-        <button type="button" onClick={onSelectAll} className="btn btn-ghost !h-8 !px-3 text-[13px]">
-          {allSelected ? '取消全选' : '全选'}
-        </button>
-        {canRename && count === 1 && (
-          <button type="button" onClick={onRename} className="btn btn-ghost !h-8 !px-3 text-[13px]" title="重命名">
-            <Pencil size={14} />
-            <span className="hidden lg:inline">重命名</span>
-          </button>
-        )}
-        {canRename && count > 1 && (
-          <button type="button" onClick={onBatchRename} className="btn btn-ghost !h-8 !px-3 text-[13px]" title="批量重命名">
-            <Rows3 size={14} />
-            <span className="hidden lg:inline">批量重命名</span>
-          </button>
-        )}
-        {canMove && (
-          <button type="button" onClick={onMove} className="btn btn-ghost !h-8 !px-3 text-[13px]" title="移动到…">
-            <FolderInput size={14} />
-            <span className="hidden lg:inline">移动</span>
-          </button>
-        )}
-        {canDownload && files.length > 0 && (
-          <button type="button" onClick={onDownload} className="btn btn-ghost !h-8 !px-3 text-[13px]" title="下载">
-            <Download size={14} />
-            <span className="hidden lg:inline">下载</span>
-          </button>
-        )}
-        {canDelete && (
-          <button type="button" onClick={onDelete} className="btn btn-danger !h-8 !px-3 text-[13px]" title="删除">
-            <Trash2 size={14} />
-            <span className="hidden lg:inline">删除</span>
-          </button>
-        )}
-        <div className="mx-1 h-5 w-px shrink-0 bg-[var(--line)]" />
-        <IconButton label="取消选择" onClick={onClear} className="!size-7.5">
-          <X size={15} />
-        </IconButton>
       </div>
     </div>
   )

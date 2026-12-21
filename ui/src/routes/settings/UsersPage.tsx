@@ -197,9 +197,9 @@ export function UsersPage({ currentUserId }: { currentUserId: string }) {
           </Button>
         }
       >
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          <label className="search-pill !h-9 min-w-44 flex-1 sm:max-w-64 sm:flex-none">
-            <Search size={14} className="shrink-0 text-[var(--muted)]" />
+        <div className="mb-4 flex flex-wrap items-center gap-2.5">
+          <label className="search-field min-w-48 flex-1 sm:max-w-64 sm:flex-none">
+            <Search size={14} className="shrink-0 text-[var(--faint)]" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -328,7 +328,7 @@ function UserRow({
         </span>
       </button>
 
-      <div className="hidden w-40 shrink-0 sm:block">
+      <div className={clsx('hidden shrink-0 sm:block', quotaSet ? 'w-36' : 'w-auto')}>
         {quotaSet ? (
           <Meter
             value={user.usedBytes}
@@ -336,7 +336,7 @@ function UserRow({
             caption={`${formatBytes(user.usedBytes)} / ${formatBytes(user.quotaBytes)}`}
           />
         ) : (
-          <p className="text-right text-xs tabular-nums text-[var(--muted)]">
+          <p className="whitespace-nowrap text-right text-xs tabular-nums text-[var(--muted)]">
             {formatBytes(user.usedBytes)}
             <span className="ml-1 text-[var(--faint)]">不限</span>
           </p>

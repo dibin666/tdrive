@@ -251,7 +251,7 @@ export function DownloadDialog({
               <h3 className="text-sm font-medium">可复用直链</h3>
             </div>
             <p className="text-xs leading-relaxed text-[var(--muted)]">
-              生成带独立 token 的完整下载链接，支持多线程与断点续传，可直接用于 aria2 或 IDM。可在「设置 → 账号与安全」中随时撤销。
+              生成带独立 token 的完整下载链接，支持多线程与断点续传，可直接用于 aria2 或 IDM。可在「设置 → 常规与安全」中随时撤销。
             </p>
 
             {share ? (

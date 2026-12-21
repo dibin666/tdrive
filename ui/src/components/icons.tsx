@@ -1,24 +1,49 @@
+import { useId } from 'react'
 import clsx from 'clsx'
 import { kindOf } from '../lib/format'
 
 /**
- * BrandMark is the crisp four-color geometric prism mark inspired by Google Drive.
+ * BrandMark combines a minimalist cloud-storage silhouette with a Telegram
+ * paper plane, rendered with clean geometry that stays sharp from 16px favicon
+ * up to large hero cards in both light and dark themes.
  */
 export function BrandMark({ size = 28, className }: { size?: number; className?: string }) {
+  const gradId = useId()
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 28 28"
+      viewBox="0 0 32 32"
       fill="none"
       aria-hidden="true"
       className={clsx('shrink-0', className)}
     >
-      <path d="M9.6 4.5h8.8l7.2 12.5-4.4 6.5H6.8L2.4 17 9.6 4.5z" className="fill-[#e8f0fe] dark:fill-[#282a2c]" />
-      <path d="M9.6 4.5h8.8l5.6 9.8h-8.8L9.6 4.5z" className="fill-[#4285f4] dark:fill-[#669df6]" />
-      <path d="M2.4 17l7.2-12.5 4.4 7.6-7.2 11.4L2.4 17z" className="fill-[#34a853] dark:fill-[#5bb974]" />
-      <path d="M6.8 23.5l4.4-6.5h14.4l-4.4 6.5H6.8z" className="fill-[#fbbc04] dark:fill-[#fcc934]" />
-      <path d="M18.4 14.3h5.6l1.6 2.7-4.4 6.5h-4.4l1.6-9.2z" className="fill-[#ea4335] dark:fill-[#ee675c]" />
+      <defs>
+        <linearGradient id={gradId} x1="4" y1="6" x2="28" y2="27" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#38BDF8" />
+          <stop offset="52%" stopColor="#2AABEE" />
+          <stop offset="100%" stopColor="#1A73E8" />
+        </linearGradient>
+      </defs>
+      {/* Cloud storage body */}
+      <path
+        d="M8.75 26H23.75A6 6 0 0 0 23.75 14A8 8 0 0 0 7.8 13.07A6.5 6.5 0 0 0 8.75 26Z"
+        fill={`url(#${gradId})`}
+      />
+      {/* Telegram paper plane */}
+      <path
+        d="M22.5 12.1L9.2 17.25c-.55.22-.53 1 .03 1.18l3.55 1.12 1.24 3.55c.17.48.78.6 1.12.23l1.72-1.82 2.9 2.1c.48.35 1.16.09 1.28-.49l2.08-10.1c.13-.63-.46-1.15-1.06-.92Z"
+        fill="#FFFFFF"
+      />
+      {/* Inner wing fold */}
+      <path
+        d="M20.35 14.25L12.78 19.55l1.24 3.55.44-2.55 5.89-6.3Z"
+        fill="#C6E7FF"
+      />
+      <path
+        d="M14.02 23.1l2.84-1.59-2.4-.96-.44 2.55Z"
+        fill="#93D2FC"
+      />
     </svg>
   )
 }

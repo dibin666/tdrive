@@ -422,6 +422,7 @@ export function Transfers() {
   }
 
   const openRowMenu = (row: Row, position: { x: number; y: number }) => {
+    const batchTargets = selected.has(row.id) && selected.size > 1 ? visible.filter((r) => selected.has(r.id) && !r.active) : []
     openContextMenu(
       position,
       [
@@ -451,15 +452,15 @@ export function Transfers() {
         },
         {
           id: 'delete',
-          label: '删除记录',
+          label: batchTargets.length > 1 ? `删除已选 ${batchTargets.length} 条记录` : '删除记录',
           icon: <Trash2 size={15} />,
           separated: true,
           danger: true,
-          hidden: row.active,
-          onSelect: () => void removeOne(row),
+          hidden: batchTargets.length > 1 ? false : row.active,
+          onSelect: () => (batchTargets.length > 1 ? void deleteSelected() : void removeOne(row)),
         },
       ],
-      row.name,
+      batchTargets.length > 1 ? `已选 ${batchTargets.length} 条记录` : row.name,
     )
   }
 
@@ -474,18 +475,14 @@ export function Transfers() {
             <SummaryBar {...stats} />
 
             <div className="ml-auto flex w-full items-center gap-1.5 sm:w-auto">
-              <div className="relative flex-1 sm:w-60 sm:flex-none">
-                <Search
-                  size={15}
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--faint)]"
-                />
+              <label className="search-field flex-1 sm:w-60 sm:flex-none">
+                <Search size={15} className="shrink-0 text-[var(--faint)]" />
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="在传输记录中搜索"
-                  className="search-pill"
                 />
-              </div>
+              </label>
               <IconButton
                 label={density === 'compact' ? '切换为舒适密度' : '切换为紧凑密度'}
                 onClick={() => setDensityMode(density === 'compact' ? 'comfortable' : 'compact')}
@@ -584,47 +581,33 @@ export function Transfers() {
       {/* Main Transfer List */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-7">
         <div className="mx-auto w-full max-w-6xl">
-          {/* Batch Selection / Clear Bar */}
-          {(selected.size > 0 || finished.length > 0 || stats.totalFinished > 0) && (
+          {/* Summary / Clear Bar */}
+          {(finished.length > 0 || stats.totalFinished > 0) && (
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
-              {selected.size > 0 ? (
-                <div className="flex items-center gap-2">
-                  <span className="font-medium text-[var(--primary)]">已选 {selected.size} 条</span>
-                  <Button variant="danger" size="sm" icon={<Trash2 size={13} />} onClick={() => void deleteSelected()}>
-                    删除所选
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
-                    取消选择
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <span className="text-[var(--faint)]">
-                    共 {visible.length} 条记录
-                    {finished.length > 0 ? ` · ${finished.length} 条已结束` : ''}
-                  </span>
-                  <div className="flex items-center gap-3">
-                    {finished.length > 0 && filtersActive && (
-                      <button
-                        type="button"
-                        onClick={() => void clearFinished('filtered')}
-                        className="cursor-pointer font-medium text-[var(--primary)] hover:underline"
-                      >
-                        清除当前筛选
-                      </button>
-                    )}
-                    {(stats.totalFinished > 0 || finished.length > 0) && (
-                      <button
-                        type="button"
-                        onClick={() => void clearFinished('all')}
-                        className="cursor-pointer font-medium text-[var(--color-danger)] hover:underline"
-                      >
-                        清空全部记录
-                      </button>
-                    )}
-                  </div>
-                </>
-              )}
+              <span className="text-[var(--faint)]">
+                共 {visible.length} 条记录
+                {finished.length > 0 ? ` · ${finished.length} 条已结束` : ''}
+              </span>
+              <div className="flex items-center gap-3">
+                {finished.length > 0 && filtersActive && (
+                  <button
+                    type="button"
+                    onClick={() => void clearFinished('filtered')}
+                    className="cursor-pointer font-medium text-[var(--primary)] hover:underline"
+                  >
+                    清除当前筛选
+                  </button>
+                )}
+                {(stats.totalFinished > 0 || finished.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => void clearFinished('all')}
+                    className="cursor-pointer font-medium text-[var(--color-danger)] hover:underline"
+                  >
+                    清空全部记录
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -650,9 +633,8 @@ export function Transfers() {
               }
             />
           ) : (
-            <div className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)]">
-              <div className="divide-y divide-[var(--line)]">
-                {visible.map((row) => (
+            <div className="divide-y divide-[var(--line)] border-t border-[var(--line)]">
+              {visible.map((row) => (
                   <TransferRowView
                     key={`${row.kind}:${row.id}`}
                     row={row}
@@ -673,7 +655,6 @@ export function Transfers() {
                     onContextMenu={(pos) => openRowMenu(row, pos)}
                   />
                 ))}
-              </div>
             </div>
           )}
         </div>

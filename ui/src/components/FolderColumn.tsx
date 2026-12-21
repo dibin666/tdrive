@@ -161,6 +161,7 @@ export function FolderColumn({
     const el = scrollRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const update = (width: number) => {
+      if (width <= 0) return
       const next: ListDensity = width >= 500 ? 'full' : width >= 320 ? 'medium' : 'compact'
       setListDensity((prev) => (prev === next ? prev : next))
     }
@@ -375,8 +376,8 @@ export function FolderColumn({
               e.stopPropagation()
               onHide(path)
             }}
-            aria-label={`隐藏 ${layerName}`}
-            title={canHide ? `隐藏「${layerName}」到左侧` : '至少保留一个可见层级'}
+            aria-label={`收起 ${layerName}`}
+            title={canHide ? `收起「${layerName}」` : '至少保留一个可见层级'}
             className={clsx(
               'inline-flex size-6 shrink-0 items-center justify-center rounded-full transition-colors',
               canHide

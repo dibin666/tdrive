@@ -80,7 +80,7 @@ export function GeneralPage({ webdavPath }: { webdavPath?: string }) {
   const webdavUrl = webdavPath ? `${window.location.origin}${webdavPath}/` : ''
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-7">
       <Section
         title="账号与用量"
         description={
