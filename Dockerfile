@@ -1,6 +1,6 @@
 # Build the web interface first: it is architecture-independent, so one build
 # serves every target platform.
-FROM --platform=$BUILDPLATFORM node:22-alpine AS ui
+FROM --platform=$BUILDPLATFORM node:26-alpine AS ui
 
 WORKDIR /ui
 RUN corepack enable
